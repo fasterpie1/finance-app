@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { type CategoryId, type CreditCardTransaction, type ExpenseOwner, type ThirdPartyShare, MONTH_NAMES } from '../types';
-import { type PendingPluggyTransaction } from '../services/pluggy';
+import { type PendingOpenFinanceTransaction } from '../services/openFinance';
 import { findDuplicateTransaction } from '../services/transactionDuplicates';
 import { describeDuplicateMatch, isValidThirdPartyNames, splitAmountEqually } from '../services/cardTransactions';
 import { type PaymentCard } from '../services/paymentCards';
@@ -10,7 +10,7 @@ import { CardSelect } from './CardSelect';
 import { CategorySelect } from './CategorySelect';
 import { SharedSplitEditor } from './SharedSplitEditor';
 
-export interface PluggyTransactionReview {
+export interface OpenFinanceTransactionReview {
   outcome: 'imported' | 'duplicate' | 'dismissed';
   category: CategoryId;
   owner: ExpenseOwner;
@@ -22,11 +22,11 @@ export interface PluggyTransactionReview {
 
 interface Props {
   userId: string | null;
-  transactions: PendingPluggyTransaction[];
+  transactions: PendingOpenFinanceTransaction[];
   existingTransactions: CreditCardTransaction[];
   paymentCards: PaymentCard[];
   hideValues?: boolean;
-  onReview: (transaction: PendingPluggyTransaction, review: PluggyTransactionReview) => Promise<void>;
+  onReview: (transaction: PendingOpenFinanceTransaction, review: OpenFinanceTransactionReview) => Promise<void>;
 }
 
 const copy = {
@@ -37,7 +37,7 @@ const copy = {
     account: 'Conta/cartão',
     invoice: 'Fatura de',
     billTotal: 'Total da fatura informado pelo banco',
-    bankSync: 'A compra veio do Pluggy. Confira o cartão, a categoria e quem é responsável antes de adicionar à fatura.',
+    bankSync: 'A compra veio do Open Finance. Confira o cartão, a categoria e quem é responsável antes de adicionar à fatura.',
     markDuplicate: 'Já está lançada',
     addAnyway: 'É outra compra; adicionar',
     confirm: 'Confirmar e adicionar',
@@ -56,7 +56,7 @@ const copy = {
     account: 'Account/card',
     invoice: 'Invoice for',
     billTotal: 'Invoice total reported by the bank',
-    bankSync: 'This purchase came from Pluggy. Check the card, category, and owner before adding it to the invoice.',
+    bankSync: 'This purchase came from Open Finance. Check the card, category, and owner before adding it to the invoice.',
     markDuplicate: 'Already added',
     addAnyway: 'It is another purchase; add it',
     confirm: 'Confirm and add',
@@ -93,7 +93,7 @@ function invoiceMonthLabel(value: string, locale: string): string {
   return `${displayMonth} ${yearText}`;
 }
 
-function initialCardId(transaction: PendingPluggyTransaction, cards: PaymentCard[]): string {
+function initialCardId(transaction: PendingOpenFinanceTransaction, cards: PaymentCard[]): string {
   const last4Match = transaction.cardLast4
     ? cards.find((card) => card.last4 === transaction.cardLast4)
     : undefined;
@@ -102,7 +102,7 @@ function initialCardId(transaction: PendingPluggyTransaction, cards: PaymentCard
   return cards.find((card) => accountName.includes(card.bank.toLowerCase()))?.id ?? '';
 }
 
-export const PluggyReviewQueue: React.FC<Props> = ({
+export const OpenFinanceReviewQueue: React.FC<Props> = ({
   userId,
   transactions,
   existingTransactions,
@@ -125,7 +125,7 @@ export const PluggyReviewQueue: React.FC<Props> = ({
   const activeTransaction = transactions.find((transaction) => transaction.providerTransactionId === activeId)
     ?? transactions[0];
 
-  const resetReview = (transaction: PendingPluggyTransaction) => {
+  const resetReview = (transaction: PendingOpenFinanceTransaction) => {
     setCategory('compras');
     setOwner('ME');
     setThirdPartyNames(['']);
@@ -146,7 +146,7 @@ export const PluggyReviewQueue: React.FC<Props> = ({
     }, existingTransactions);
   }, [activeTransaction, existingTransactions]);
 
-  const submitReview = async (outcome: PluggyTransactionReview['outcome']) => {
+  const submitReview = async (outcome: OpenFinanceTransactionReview['outcome']) => {
     if (!activeTransaction) return;
     if (outcome === 'imported' && !cardId) {
       setErrorMessage(text.noCard);
