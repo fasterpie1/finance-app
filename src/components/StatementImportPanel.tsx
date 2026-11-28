@@ -26,6 +26,8 @@ export interface ImportedExpense {
   day?: number;
   category: CategoryId;
   method: ExpenseMethod;
+  owner?: ExpenseOwner;
+  thirdPartyNames?: string[];
 }
 
 interface Props {
@@ -165,11 +167,11 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       setError(t('importNothingSelected'));
       return;
     }
-    if (!isExpenseMode && chosen.some((item) => item.owner === 'SHARED'
+    if (chosen.some((item) => item.owner === 'SHARED'
       && !isValidThirdPartyNames(item.thirdPartyNames ?? (item.thirdPartyName ? [item.thirdPartyName] : [])))) {
       setError(locale === 'en'
-        ? 'Add a distinct name for each person in every shared purchase.'
-        : 'Informe um nome diferente para cada pessoa em todas as compras compartilhadas.');
+        ? 'Add a distinct name for each person in every shared expense.'
+        : 'Informe um nome diferente para cada pessoa em todas as despesas compartilhadas.');
       return;
     }
     if (isExpenseMode) {
@@ -180,6 +182,10 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
         day: getTransactionDay(i.date),
         category: i.category,
         method: i.method ?? 'pix',
+        owner: i.owner,
+        thirdPartyNames: i.owner === 'SHARED'
+          ? i.thirdPartyNames ?? (i.thirdPartyName ? [i.thirdPartyName] : [])
+          : undefined,
       })));
       clearReview();
       onLaunched?.();
@@ -440,12 +446,10 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
                         {t('installmentSummary', { cur: item.installmentCurrent, total: item.installmentTotal, amount: formatMoney(item.amount) })}
                       </div>
                     )}
-                    {!isExpenseMode && (
-                    <>
-                    <div style={{ display: 'grid', gridTemplateColumns: item.owner === 'THIRD_PARTY' ? '1fr 1fr' : '1fr', gap: 6, marginTop: 8 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: !isExpenseMode && item.owner === 'THIRD_PARTY' ? '1fr 1fr' : '1fr', gap: 6, marginTop: 8 }}>
                       <div>
                         <div className="import-field-label" style={{ fontSize: 9, color: '#8b8b8b', marginBottom: 2 }}>{t('responsibility')}</div>
-                        <select style={fieldStyle} value={item.owner} onChange={(e) => {
+                        <select style={fieldStyle} value={isExpenseMode && item.owner !== 'SHARED' ? 'ME' : item.owner} onChange={(e) => {
                           const owner = e.target.value as ExpenseOwner;
                           updateItem(item.id, {
                             owner,
@@ -455,11 +459,11 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
                           });
                         }}>
                           <option value="ME">{t('me')}</option>
-                          <option value="THIRD_PARTY">{t('thirdParty')}</option>
+                          {!isExpenseMode && <option value="THIRD_PARTY">{t('thirdParty')}</option>}
                           <option value="SHARED">{t('shared')}</option>
                         </select>
                       </div>
-                      {item.owner === 'THIRD_PARTY' && (
+                      {!isExpenseMode && item.owner === 'THIRD_PARTY' && (
                         <div>
                           <div className="import-field-label" style={{ fontSize: 9, color: '#8b8b8b', marginBottom: 2 }}>{t('thirdParty')}</div>
                           <input style={fieldStyle} value={item.thirdPartyName ?? ''} onChange={(e) => updateItem(item.id, { thirdPartyName: e.target.value })} placeholder={t('optionalName')} />
@@ -474,8 +478,6 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
                           onChange={(thirdPartyNames) => updateItem(item.id, { thirdPartyNames })}
                         />
                       </div>
-                    )}
-                    </>
                     )}
                   </div>
                 );

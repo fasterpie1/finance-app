@@ -102,7 +102,7 @@ export const CategoryChart: React.FC<Props> = ({ bills, invoices = [], previousM
           <svg aria-hidden="true" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
             <circle className="donut-track" cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#1a1a1a" strokeWidth={strokeWidth} />
             {segments.map((s, i) => (
-              <circle key={i} cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={s.color} strokeWidth={strokeWidth} strokeDasharray={`${s.dashArray} ${circumference - s.dashArray}`} strokeDashoffset={-s.offset} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: 'all 0.4s ease' }} />
+              <circle key={s.category} className="category-chart-segment" cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={s.color} strokeWidth={strokeWidth} strokeDasharray={`${s.dashArray} ${circumference - s.dashArray}`} strokeDashoffset={-s.offset} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: 'stroke-dasharray 400ms ease, stroke-dashoffset 400ms ease', animationDelay: `${Math.min(i * 35, 210)}ms`, '--segment-dash': `${s.dashArray} ${circumference - s.dashArray}`, '--segment-offset': `${-s.offset}`, '--chart-circumference': `${circumference}` } as React.CSSProperties} />
             ))}
           </svg>
           <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', textAlign: 'center' }}>
@@ -138,20 +138,20 @@ export const CategoryChart: React.FC<Props> = ({ bills, invoices = [], previousM
               {month ? (
                 <button
                   type="button"
-                  className="theme-category-row"
+                  className="theme-category-row category-chart-row"
                   aria-expanded={expanded}
                   aria-controls={expanded ? `${id}-details` : undefined}
                   aria-label={`${d.label}, ${hideValues ? text.hidden : formatMoney(d.amount)}. ${text.details}`}
-                  style={{ ...rowStyle, width: '100%', border: 0, borderTop: index > 0 ? '1px solid var(--spending-border)' : undefined, background: 'transparent', textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer', touchAction: 'manipulation' }}
+                  style={{ ...rowStyle, width: '100%', border: 0, borderTop: index > 0 ? '1px solid var(--spending-border)' : undefined, background: 'transparent', textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer', touchAction: 'manipulation', animationDelay: `${Math.min(index * 24, 144)}ms` }}
                   onClick={(event) => {
                     openerRef.current = event.currentTarget;
                     if (expanded) closeDetails();
                     else setSelection({ scope, category: d.category });
                   }}
                 >{content}</button>
-              ) : <div className="theme-category-row" style={rowStyle}>{content}</div>}
+              ) : <div className="theme-category-row category-chart-row" style={{ ...rowStyle, animationDelay: `${Math.min(index * 24, 144)}ms` }}>{content}</div>}
               {expanded && (
-                <div id={`${id}-details`} style={{ margin: '6px 0 10px' }}>
+                <div id={`${id}-details`} className="category-chart-details" style={{ margin: '6px 0 10px' }}>
                   <SpendingDetails key={`${scope}:${d.category}`} title={`${text.details} · ${d.label}`} entries={detailEntries} hideValues={hideValues} onClose={closeDetails} />
                 </div>
               )}

@@ -139,6 +139,8 @@ export interface Bill {
   isOnCreditCard?: boolean;
   /** Forma de pagamento de uma compra lançada na área do cartão */
   cardPaymentMethod?: CardPaymentMethod;
+  /** Pessoas que dividem esta conta igualmente com o titular. */
+  thirdPartyNames?: string[];
   /** Cartão em que a conta lançada à mão vence. Sem ele, herda o único cartão cadastrado. */
   cardId?: string;
   /** Competência em que a compra foi realizada; a conta pode vencer no mês seguinte. */

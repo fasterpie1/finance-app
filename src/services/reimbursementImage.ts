@@ -1,6 +1,5 @@
-import type { CreditCardTransaction, ReimbursementReceipt } from '../types';
-import { getThirdPartyImpactForPersonCents } from './cardTransactions';
-import { getReimbursementBalances } from './reimbursements';
+import type { Bill, CreditCardTransaction, ReimbursementReceipt } from '../types';
+import { getReimbursementBalances, getReimbursementItemsForPerson } from './reimbursements';
 
 export interface ReimbursementImageLine {
   merchant: string;
@@ -23,18 +22,14 @@ export function getReimbursementImageSummary(
   periodLabel: string,
   transactions: CreditCardTransaction[],
   receipts: ReimbursementReceipt[],
+  bills: Bill[] = [],
+  transactionCardIds?: ReadonlyMap<string, string | undefined>,
 ): ReimbursementImageSummary {
   const key = personName.trim().toLocaleLowerCase();
-  const balance = getReimbursementBalances(transactions, receipts)
+  const balance = getReimbursementBalances(transactions, receipts, bills, transactionCardIds)
     .find((group) => group.name.toLocaleLowerCase() === key);
-  const items = transactions.flatMap((transaction) => {
-    const amountCents = getThirdPartyImpactForPersonCents(transaction, personName);
-    return amountCents === 0 ? [] : [{
-      merchant: transaction.merchant.trim() || 'Compra',
-      date: transaction.date,
-      amountCents,
-    }];
-  });
+  const items = getReimbursementItemsForPerson(personName, transactions, bills, transactionCardIds)
+    .map(({ merchant, date, amountCents }) => ({ merchant, date, amountCents }));
   return {
     personName: personName.trim(),
     periodLabel,
@@ -90,16 +85,16 @@ export async function createReimbursementPng(summary: ReimbursementImageSummary,
 
   const text = locale === 'en'
     ? {
-      eyebrow: 'SHARED EXPENSE SUMMARY', title: 'Card bill split', period: 'Period',
+      eyebrow: 'SHARED EXPENSE SUMMARY', title: 'Shared expenses', period: 'Period',
       owed: 'Share assigned', received: 'Already received', remaining: 'Still due',
       items: 'ITEMS', share: 'PERSON’S SHARE', credit: 'Credit balance',
-      footer: 'Amounts shown are this person’s share of each purchase.',
+      footer: 'Amounts shown are this person’s share of each expense.',
     }
     : {
-      eyebrow: 'RESUMO DE DESPESAS COMPARTILHADAS', title: 'Divisão da fatura', period: 'Período',
+      eyebrow: 'RESUMO DE DESPESAS COMPARTILHADAS', title: 'Cobrança de despesas', period: 'Período',
       owed: 'Parte atribuída', received: 'Já recebido', remaining: 'Falta pagar',
       items: 'LANÇAMENTOS', share: 'PARTE DA PESSOA', credit: 'Crédito excedente',
-      footer: 'Os valores mostram apenas a parte desta pessoa em cada compra.',
+      footer: 'Os valores mostram apenas a parte desta pessoa em cada despesa.',
     };
 
   context.fillStyle = '#0b0f14';

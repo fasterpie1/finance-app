@@ -1,5 +1,11 @@
-import type { BudgetMonth, CreditCardTransaction, ReimbursementReceipt } from '../types';
-import { getThirdPartyTotalsCents } from './cardTransactions';
+import type { Bill, BudgetMonth, CreditCardTransaction, ReimbursementReceipt } from '../types';
+import {
+  applyCardBillSplit,
+  getBillThirdPartyShares,
+  getCardBillMatches,
+  getThirdPartyShares,
+  isOnCreditCardBill,
+} from './cardTransactions';
 import { parseExpenseDate } from './spendingInsights';
 
 export interface ReimbursementBalance {
@@ -10,10 +16,76 @@ export interface ReimbursementBalance {
   creditCents: number;
 }
 
-/** Pass only the selected month's transactions and receipts, across all its cards. */
+export interface ReimbursementItem {
+  personName: string;
+  merchant: string;
+  date?: string;
+  amountCents: number;
+}
+
+/** Adds shared bills while replacing, not duplicating, a matching imported card charge. */
+export function getReimbursementItems(
+  transactions: CreditCardTransaction[],
+  bills: Bill[] = [],
+  transactionCardIds?: ReadonlyMap<string, string | undefined>,
+): ReimbursementItem[] {
+  const cardBillIndexes: number[] = [];
+  const cardBills = bills.filter((bill, index) => {
+    const isCardBill = isOnCreditCardBill(bill);
+    if (isCardBill) cardBillIndexes.push(index);
+    return isCardBill;
+  });
+  const matches = getCardBillMatches(cardBills, transactions, transactionCardIds);
+  const matchedBillIndexes = new Set(matches.map(({ billIndex }) => cardBillIndexes[billIndex]));
+  const billByTransactionId = new Map(matches.map(({ bill, transaction }) => [transaction.id, bill]));
+  const effectiveTransactions = transactions.map((transaction) => (
+    applyCardBillSplit(transaction, billByTransactionId.get(transaction.id))
+  ));
+
+  const items: ReimbursementItem[] = [];
+  effectiveTransactions.forEach((transaction) => {
+    if (transaction.type === 'PAYMENT') return;
+    const sign = transaction.type === 'REFUND' ? -1 : 1;
+    getThirdPartyShares(transaction).forEach(({ personName, amountCents }) => {
+      items.push({
+        personName,
+        merchant: transaction.merchant.trim() || 'Compra',
+        date: transaction.date,
+        amountCents: sign * amountCents,
+      });
+    });
+  });
+
+  bills.filter((bill, index) => !isOnCreditCardBill(bill) || !matchedBillIndexes.has(index)).forEach((bill) => {
+    getBillThirdPartyShares(bill).forEach(({ personName, amountCents }) => {
+      items.push({
+        personName,
+        merchant: bill.name.trim() || 'Conta',
+        date: bill.purchaseDate,
+        amountCents,
+      });
+    });
+  });
+  return items;
+}
+
+export function getReimbursementItemsForPerson(
+  personName: string,
+  transactions: CreditCardTransaction[],
+  bills: Bill[] = [],
+  transactionCardIds?: ReadonlyMap<string, string | undefined>,
+): ReimbursementItem[] {
+  const key = personName.trim().toLocaleLowerCase();
+  return getReimbursementItems(transactions, bills, transactionCardIds)
+    .filter((item) => item.personName.toLocaleLowerCase() === key);
+}
+
+/** Pass only the selected month's transactions, bills and receipts, across all its cards. */
 export function getReimbursementBalances(
   transactions: CreditCardTransaction[],
   receipts: ReimbursementReceipt[],
+  bills: Bill[] = [],
+  transactionCardIds?: ReadonlyMap<string, string | undefined>,
 ): ReimbursementBalance[] {
   const balances = new Map<string, ReimbursementBalance>();
   const groupFor = (name: string) => {
@@ -26,9 +98,15 @@ export function getReimbursementBalances(
     return group;
   };
 
-  getThirdPartyTotalsCents(transactions).forEach(({ name, cents }) => {
-    groupFor(name).owedCents += cents;
+  const totals = new Map<string, { name: string; cents: number }>();
+  getReimbursementItems(transactions, bills, transactionCardIds).forEach(({ personName, amountCents }) => {
+    const key = personName.trim().toLocaleLowerCase();
+    const group = totals.get(key) ?? { name: personName.trim(), cents: 0 };
+    group.cents += amountCents;
+    totals.set(key, group);
   });
+  [...totals.values()].sort((a, b) => b.cents - a.cents)
+    .forEach(({ name, cents }) => { groupFor(name).owedCents += cents; });
   // Receipts remain attributed to their original person after transactions change.
   receipts.forEach((receipt) => {
     if (receipt.personName.trim()) groupFor(receipt.personName).receivedCents += receipt.amountCents;
@@ -58,8 +136,12 @@ export function addReimbursementReceipt(month: BudgetMonth, receipt: Reimburseme
   const receipts = month.reimbursementReceipts ?? [];
   if (receipts.some((existing) => existing.id === receipt.id)) return month;
   const name = receipt.personName.trim();
-  const transactions = (month.creditCardInvoices ?? []).flatMap((invoice) => invoice.transactions);
-  const balance = getReimbursementBalances(transactions, receipts)
+  const invoices = month.creditCardInvoices ?? [];
+  const transactions = invoices.flatMap((invoice) => invoice.transactions);
+  const transactionCardIds = new Map(invoices.flatMap((invoice) => (
+    invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)
+  )));
+  const balance = getReimbursementBalances(transactions, receipts, month.bills, transactionCardIds)
     .find((group) => group.name.toLowerCase() === name.toLowerCase());
   if (!balance || !Number.isSafeInteger(balance.remainingCents)
     || receipt.amountCents > balance.remainingCents) return month;

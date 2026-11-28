@@ -122,6 +122,19 @@ describe('as somas do cartão (dashboard, aba cartão e sobra prevista)', () => 
     expect(charges.totalCents).toBe(13750);
   });
 
+  it('aplica o rateio da conta fixa no cartão, importada ou ainda pendente', () => {
+    const bill = cardBill({ name: 'Academia', amount: 40, thirdPartyNames: ['Ana'] });
+    const imported = invoice([tx({ merchant: 'ACADEMIA FITNESS', amountCents: 4000, owner: 'ME' })]);
+    for (const charges of [getCardCharges([imported], [bill]), getCardCharges([], [bill])]) {
+      expect(charges).toMatchObject({
+        totalCents: 4000,
+        personalCents: 2000,
+        thirdPartyCents: 2000,
+        sharedCents: 4000,
+      });
+    }
+  });
+
   it('desconta estorno meu e ignora pagamento', () => {
     const charges = getCardCharges([invoice([
       tx({ amountCents: 20000, owner: 'ME' }),
@@ -166,6 +179,14 @@ describe('previsto do mês (sobra prevista e ritmo por dia)', () => {
   it('compra no débito/pix é prevista normal porque não passa pela fatura', () => {
     const cents = getMonthPlannedCents([cardBill({ name: 'Almoço', type: 'variavel', amount: 50, cardPaymentMethod: 'debito_pix' })], []);
     expect(cents).toBe(5000);
+  });
+
+  it('conta compartilhada fora do cartão reduz o previsto apenas pela parte do titular', () => {
+    const cents = getMonthPlannedCents([
+      cardBill({ name: 'Almoço Pix', amount: 50, type: 'variavel', cardPaymentMethod: 'debito_pix', thirdPartyNames: ['Ana'] }),
+      cardBill({ name: 'Internet', amount: 100, isOnCreditCard: false, thirdPartyNames: ['Ana', 'Bia'] }),
+    ], []);
+    expect(cents).toBe(5834);
   });
 });
 

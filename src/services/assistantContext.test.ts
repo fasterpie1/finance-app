@@ -99,6 +99,29 @@ function plain(text: string): string {
 }
 
 describe('contexto da assistente', () => {
+  it('uses the owner share for imported fixed-card and debit/Pix bills', () => {
+    const sharedCardBill = bill({
+      name: 'Academia', amount: 40, isOnCreditCard: true, cardId: cardC6.id, thirdPartyNames: ['Ana'],
+    });
+    const sharedPixBill = bill({
+      name: 'Almoço Pix', amount: 50, category: 'alimentacao', type: 'variavel',
+      cardPaymentMethod: 'debito_pix', thirdPartyNames: ['Ana'],
+    });
+    const month = monthWith({
+      creditCardInvoices: [invoiceOf(cardC6.id, [transaction({
+        merchant: 'ACADEMIA FITNESS', amountCents: 4000, category: 'assinatura',
+      })])],
+      bills: [sharedCardBill, sharedPixBill],
+    });
+    const totals = getAssistantCategoryTotals(month, universeOf(month, [month]));
+    expect(totals.find((entry) => entry.label === 'Assinatura')).toMatchObject({
+      chargeCents: 4000, personalCents: 2000,
+    });
+    expect(totals.find((entry) => entry.label === 'Alimentação')).toMatchObject({
+      chargeCents: 5000, personalCents: 2500,
+    });
+  });
+
   it('mostra o bruto da categoria mesmo quando nada dela é do usuário', () => {
     const text = plain(buildAssistantDataSection(universeOf(october, [september, october]), october));
     const lazer = text.split('\n').find((line) => line.startsWith('- Lazer:'));

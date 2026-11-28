@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
+import { useState, useEffect, useCallback, useRef, useLayoutEffect, useId } from 'react';
 import { useDashboard } from './store/useDashboard';
 import { AppOpeningAnimation } from './components/AppOpeningAnimation';
 import { SummaryCard } from './components/SummaryCard';
@@ -35,7 +35,7 @@ import { findOrCreatePaymentCard, findPaymentCard, getCardDueDay, getPaymentCard
 import { type AssistantUniverse } from './services/assistantContext';
 import { findCategoryId, planAssistantCommand, type AssistantCommand, type AssistantCommandHost } from './services/assistantCommands';
 import { type Bill, MONTH_NAMES, getMonthIndex } from './types';
-import { amountToCents, centsToAmount, getCardCharges, getCardTotalWithPendingBillsCents } from './services/cardTransactions';
+import { amountToCents, centsToAmount, getCardCharges, getCardTotalWithPendingBillsCents, splitAmountEqually } from './services/cardTransactions';
 import { safeSetItem } from './services/safeStorage';
 import { getAppUpdate, watchAppUpdate } from './services/appVersion';
 import { type PendingPluggyTransaction } from './services/pluggy';
@@ -240,10 +240,11 @@ function CollapsibleSection({ title, count, totalAmount, isOpen, onToggle, right
   title: string; count?: number; totalAmount?: number; isOpen: boolean; onToggle: () => void; rightAction?: React.ReactNode; children: React.ReactNode; hideValues?: boolean; editMode?: boolean;
 }) {
   const { formatMoney } = usePreferences();
+  const contentId = useId();
   return (
     <section className="app-section" style={{ background: '#111', border: `1px solid ${editMode ? '#2a3a4a' : '#1a1a1a'}`, borderRadius: 10, padding: '14px 16px', transition: 'border-color 0.2s', position: 'relative' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isOpen && !editMode ? 12 : 0 }}>
-        <div role={editMode ? undefined : 'button'} tabIndex={editMode ? -1 : 0} aria-expanded={isOpen} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: editMode ? 'default' : 'pointer', flex: 1 }} onClick={editMode ? undefined : onToggle} onKeyDown={editMode ? undefined : (event) => activateOnKey(event, onToggle)}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isOpen && !editMode ? 12 : 0, transition: 'margin-bottom 180ms ease' }}>
+        <div className="app-section-toggle" role={editMode ? undefined : 'button'} tabIndex={editMode ? -1 : 0} aria-expanded={isOpen} aria-controls={contentId} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: editMode ? 'default' : 'pointer', flex: 1 }} onClick={editMode ? undefined : onToggle} onKeyDown={editMode ? undefined : (event) => activateOnKey(event, onToggle)}>
           {!editMode && <IconChevron open={isOpen} />}
           <h3 style={{ margin: 0, fontSize: 11, fontWeight: 600, color: '#8b8b8b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{title}</h3>
           {count !== undefined && <span className="theme-count-pill" style={{ fontSize: 10, fontWeight: 600, color: '#8b8b8b', background: '#151515', border: '1px solid #1e1e1e', borderRadius: 4, padding: '1px 6px' }}>{count}</span>}
@@ -251,7 +252,7 @@ function CollapsibleSection({ title, count, totalAmount, isOpen, onToggle, right
         </div>
         {isOpen && !editMode && rightAction}
       </div>
-      {isOpen && !editMode && children}
+      <div id={contentId}>{isOpen && !editMode && <div className="app-section-content">{children}</div>}</div>
     </section>
   );
 }
@@ -922,7 +923,7 @@ function App({ userId, email, signOut }: { userId: string | null; email: string 
             {!hasFixedBills && addSection !== 'fixed' && <EmptyState label={t('fixedBillEmpty')} action={t('copyPrevious')} onAction={db.copyFixedBillsFromPrevious} />}
             <PriceChangeNotice months={db.months} selectedMonthId={db.selectedMonthId} userId={userId} hideValues={hideValues} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {db.fixedBills.map((bill) => (<BillRow key={bill.id} bill={bill} onTogglePaid={() => togglePaidWithCalendar(bill)} onSave={saveBillWithCalendar} onDelete={() => deleteBillWithCalendar(bill)} onCalendarReminder={!bill.isOnCreditCard ? () => void addBillReminder(bill) : undefined} calendarReminderLoading={calendarWorkingId === bill.id} hideValues={hideValues} paymentCards={paymentCards} userId={userId} showCreditCardToggle />))}
+              {db.fixedBills.map((bill) => (<BillRow key={bill.id} bill={bill} onTogglePaid={() => togglePaidWithCalendar(bill)} onSave={saveBillWithCalendar} onDelete={() => deleteBillWithCalendar(bill)} onCalendarReminder={!bill.isOnCreditCard ? () => void addBillReminder(bill) : undefined} calendarReminderLoading={calendarWorkingId === bill.id} hideValues={hideValues} paymentCards={paymentCards} userId={userId} showCreditCardToggle showSplitToggle />))}
               {addSection === 'fixed' && <InlineAddRow monthName={db.selectedMonth.name} onSave={handleAddBill} onCancel={() => setAddSection(null)} defaultType="mensal" />}
             </div>
             {hasFixedBills && (
@@ -1203,15 +1204,24 @@ function App({ userId, email, signOut }: { userId: string | null; email: string 
             existingTransactions={selectedInvoices.flatMap((invoice) => invoice.transactions)}
             paymentCards={paymentCards}
             onImport={db.addCreditCardInvoice}
-            onImportExpenses={(expenses) => db.addCreditCardPurchasesBatch(expenses.map((expense) => ({
-              name: expense.name,
-              amount: expense.amount,
-              dueDay: expense.day,
-              category: expense.category,
-              installmentCurrent: 1,
-              installmentTotal: 1,
-              paymentMethod: 'debito_pix',
-            })))}
+            onImportExpenses={(expenses) => db.addCreditCardPurchasesBatch(expenses.map((expense) => {
+              const allocation = expense.owner === 'SHARED'
+                ? splitAmountEqually(Math.round(expense.amount * 100), expense.thirdPartyNames ?? [])
+                : undefined;
+              return {
+                name: expense.name,
+                amount: expense.amount,
+                dueDay: expense.day,
+                category: expense.category,
+                installmentCurrent: 1,
+                installmentTotal: 1,
+                paymentMethod: 'debito_pix',
+                owner: expense.owner ?? 'ME',
+                personalAmountCents: allocation?.personalAmountCents,
+                thirdPartyShares: allocation?.thirdPartyShares,
+                thirdPartyName: allocation?.thirdPartyShares[0]?.personName,
+              };
+            }))}
             onLaunched={() => {
               setQuickEntryMode('home');
               setQuickEntrySuccess(locale === 'en' ? 'Transactions added. You can continue or close.' : 'Lançamentos adicionados. Você pode continuar ou fechar.');

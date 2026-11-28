@@ -74,6 +74,7 @@ export const CardSpendingChart: React.FC<Props> = ({ months, selectedMonthName, 
   const [source, setSource] = useState<LineChartSource>('card');
   const [windowSize, setWindowSize] = useState<ChartWindow>(loadWindow);
   const [picking, setPicking] = useState(false);
+  const [chartRevision, setChartRevision] = useState(0);
   const categoriesFor = useCallback((next: LineChartSource) => {
     return getCardChartCategories(months, next).sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b), locale === 'en' ? 'en-US' : 'pt-BR'));
   }, [months, categoryLabel, locale]);
@@ -94,6 +95,7 @@ export const CardSpendingChart: React.FC<Props> = ({ months, selectedMonthName, 
   }, []);
 
   const toggleCategory = (category: CategoryId) => {
+    setChartRevision((revision) => revision + 1);
     setSelectedCategories((current) => {
       const next = current.includes(category)
         ? current.filter((item) => item !== category)
@@ -107,11 +109,13 @@ export const CardSpendingChart: React.FC<Props> = ({ months, selectedMonthName, 
     if (next === source) return;
     setSource(next);
     setSelectedCategories(loadCategories(categoriesFor(next)));
+    setChartRevision((revision) => revision + 1);
   };
 
   const switchWindow = (next: ChartWindow) => {
     if (next === windowSize) return;
     setWindowSize(next);
+    setChartRevision((revision) => revision + 1);
     safeSetItem(WINDOW_STORAGE_KEY, String(next));
   };
 
@@ -209,7 +213,7 @@ export const CardSpendingChart: React.FC<Props> = ({ months, selectedMonthName, 
           </div>
         )}
         {picking && (
-          <div className="theme-inset-panel" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignContent: 'flex-start', maxHeight: 168, overflowY: 'auto', padding: 8, borderRadius: 6, background: '#131313', border: '1px solid #1f1f1f' }}>
+          <div className="theme-inset-panel card-chart-picker" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignContent: 'flex-start', maxHeight: 168, overflowY: 'auto', padding: 8, borderRadius: 6, background: '#131313', border: '1px solid #1f1f1f' }}>
             {availableCategories.map((category) => {
               const selected = selectedCategories.includes(category);
               const limitReached = selectedCategories.length === 3 && !selected;
@@ -229,7 +233,7 @@ export const CardSpendingChart: React.FC<Props> = ({ months, selectedMonthName, 
       ) : chartMonths.length === 0 ? (
         <div className="chart-empty" style={{ border: '1px dashed #242424', borderRadius: 8, padding: 28, textAlign: 'center', color: '#8b8b8b', fontSize: 12 }}>{source === 'card' ? t('noCardPurchasesYet') : t('noExpenses')}</div>
       ) : (
-        <div>
+        <div key={chartRevision} className="card-spending-chart-plot">
           <svg viewBox={`0 0 ${chartWidth} ${CHART_HEIGHT}`} width="100%" role="img" aria-label={title} style={{ display: 'block' }}>
             {gridValues.map((value) => {
               const y = yFor(value);
@@ -244,21 +248,21 @@ export const CardSpendingChart: React.FC<Props> = ({ months, selectedMonthName, 
             {chartMonths.map((month, index) => (
               index % monthLabelStep === 0 || index === chartMonths.length - 1 ? (
                 <g key={month.id}>
-                  <text className="chart-month-label" x={xFor(index)} y={CHART_HEIGHT - (narrow ? 22 : 29)} textAnchor={index === 0 ? 'start' : index === chartMonths.length - 1 ? 'end' : 'middle'} fill="#777" fontSize={monthFontSize} fontWeight="600">{formatMonthShort(month.name, month.year)}</text>
+                  <text className="chart-month-label card-chart-month-label" style={{ animationDelay: `${Math.min(index * 22, 220)}ms` }} x={xFor(index)} y={CHART_HEIGHT - (narrow ? 22 : 29)} textAnchor={index === 0 ? 'start' : index === chartMonths.length - 1 ? 'end' : 'middle'} fill="#777" fontSize={monthFontSize} fontWeight="600">{formatMonthShort(month.name, month.year)}</text>
                 </g>
               ) : null
             ))}
             {series.map(({ category, points }, seriesIndex) => (
               <g key={category}>
-                <polyline points={points.map((point) => `${point.x},${point.y}`).join(' ')} fill="none" stroke={categoryColor(category)} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                <path className="card-chart-line" d={points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')} pathLength={1} fill="none" stroke={categoryColor(category)} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ animationDelay: `${seriesIndex * 70}ms` }} />
                 {points.map((point, index) => (
                   <g key={`${category}-${index}`}>
                     {(showEveryValue || index === points.length - 1) && (
-                      <text className="chart-value-label" x={point.x} y={labelYs[index][seriesIndex]} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} fill={categoryColor(category)} fontSize={valueFontSize} fontWeight="700">
+                      <text className="chart-value-label card-chart-value-label" style={{ animationDelay: `${Math.min(seriesIndex * 70 + index * 24, 280)}ms` }} x={point.x} y={labelYs[index][seriesIndex]} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} fill={categoryColor(category)} fontSize={valueFontSize} fontWeight="700">
                         {hideValues ? '•••' : narrow ? stripCurrency(formatMoney(point.value)) : formatMoney(point.value)}
                       </text>
                     )}
-                    <circle className="chart-point" cx={point.x} cy={point.y} r="4.5" fill="#111" stroke={categoryColor(category)} strokeWidth="2" />
+                    <circle className="chart-point card-chart-point" style={{ animationDelay: `${Math.min(seriesIndex * 70 + index * 28, 310)}ms` }} cx={point.x} cy={point.y} r="4.5" fill="#111" stroke={categoryColor(category)} strokeWidth="2" />
                   </g>
                 ))}
               </g>

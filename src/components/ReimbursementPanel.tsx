@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties } from 'react';
-import type { CreditCardTransaction, ReimbursementReceipt } from '../types';
+import type { Bill, CreditCardTransaction, ReimbursementReceipt } from '../types';
 import { usePreferences } from '../i18n';
 import { centsToAmount } from '../services/cardTransactions';
 import { getReimbursementBalances, isValidReimbursementDate } from '../services/reimbursements';
@@ -10,6 +10,8 @@ export interface ReimbursementPanelProps {
   periodLabel?: string;
   /** All transactions of the selected month, not just the visible card/filter. */
   transactions: CreditCardTransaction[];
+  bills?: Bill[];
+  transactionCardIds?: ReadonlyMap<string, string | undefined>;
   receipts: ReimbursementReceipt[];
   hideValues?: boolean;
   onAdd: (receipt: Omit<ReimbursementReceipt, 'id'>) => void;
@@ -74,7 +76,7 @@ export function ReimbursementPanel(props: ReimbursementPanelProps) {
   return <PersonReimbursementPanel key={name.toLowerCase()} {...props} personName={name} />;
 }
 
-function PersonReimbursementPanel({ personName, periodLabel, transactions, receipts, hideValues, onAdd, onRemove }: ReimbursementPanelProps) {
+function PersonReimbursementPanel({ personName, periodLabel, transactions, bills = [], transactionCardIds, receipts, hideValues, onAdd, onRemove }: ReimbursementPanelProps) {
   const { locale, t, formatMoney, parseAmount } = usePreferences();
   const text = copy[locale];
   const id = useId();
@@ -86,7 +88,7 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, recei
   const [imageError, setImageError] = useState('');
   const [imageNotice, setImageNotice] = useState('');
   const key = personName.toLowerCase();
-  const balance = getReimbursementBalances(transactions, receipts).find((group) => group.name.toLowerCase() === key);
+  const balance = getReimbursementBalances(transactions, receipts, bills, transactionCardIds).find((group) => group.name.toLowerCase() === key);
   const owedCents = balance?.owedCents ?? 0;
   const receivedCents = balance?.receivedCents ?? 0;
   const remainingCents = balance?.remainingCents ?? 0;
@@ -96,6 +98,8 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, recei
     periodLabel ?? (locale === 'en' ? 'Selected month' : 'Mês selecionado'),
     transactions,
     receipts,
+    bills,
+    transactionCardIds,
   );
   const personReceipts = receipts.filter((receipt) => receipt.personName.trim().toLowerCase() === key)
     .toReversed().sort((a, b) => b.date.localeCompare(a.date));
@@ -143,8 +147,8 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, recei
         if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
           await navigator.share({
             files: [file],
-            title: locale === 'en' ? `Card bill — ${personName}` : `Fatura — ${personName}`,
-            text: locale === 'en' ? 'Here is your share of the card bill.' : 'Aqui está sua parte da fatura do cartão.',
+            title: locale === 'en' ? `Shared expenses — ${personName}` : `Cobrança de despesas — ${personName}`,
+            text: locale === 'en' ? 'Here is your share of the shared expenses.' : 'Aqui está sua parte das despesas compartilhadas.',
           });
         } else {
           saveImage(blob);

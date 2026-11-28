@@ -790,6 +790,9 @@ export function useDashboard(userId: string | null = null) {
         dueDay: purchase.dueDay ?? 1, type: 'variavel', isPaid: false, month: mi.name,
         note: 'Débito/Pix', isOnCreditCard: true, cardPaymentMethod: 'debito_pix',
         installmentCurrent: 1, installmentTotal: 1,
+        thirdPartyNames: purchase.owner === 'SHARED'
+          ? purchase.thirdPartyShares?.map((share) => share.personName)
+          : undefined,
         purchaseDate: parseExpenseDate(purchaseDate, startName, startYear),
       };
       const invoiceId = cardInvoiceId('manual-invoice', mi.year, mi.name, purchase.cardId);

@@ -4,11 +4,12 @@ import {
   type BillType,
   BILL_TYPE_LABELS,
 } from '../types';
-import { isOnCreditCardBill } from '../services/cardTransactions';
+import { amountToCents, isOnCreditCardBill, isValidThirdPartyNames } from '../services/cardTransactions';
 import { type PaymentCard, resolveBillCardId } from '../services/paymentCards';
 import { CalendarReminderButton } from './CalendarReminderButton';
 import { CardSelect } from './CardSelect';
 import { CategorySelect } from './CategorySelect';
+import { SharedSplitEditor } from './SharedSplitEditor';
 import { usePreferences } from '../i18n';
 
 interface Props {
@@ -21,6 +22,8 @@ interface Props {
   showPaidToggle?: boolean;
   /** Mostrar a opção de vincular ao cartão (para contas fixas) */
   showCreditCardToggle?: boolean;
+  /** Permitir configurar o rateio da conta com terceiros. */
+  showSplitToggle?: boolean;
   /** Cadastro de cartões da conta: com ele, a conta no cartão ganha o seletor de qual cartão. */
   paymentCards?: PaymentCard[];
   userId?: string | null;
@@ -41,12 +44,14 @@ const editInputStyle: React.CSSProperties = {
   fontFamily: 'inherit',
 };
 
-export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete, hideValues, showPaidToggle = true, showCreditCardToggle = false, paymentCards, userId = null, onCalendarReminder, calendarReminderLoading = false }) => {
-  const { formatMoney, parseAmount, categoryLabel, categoryColor, typeLabel, currencySymbol, t } = usePreferences();
+export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete, hideValues, showPaidToggle = true, showCreditCardToggle = false, showSplitToggle = false, paymentCards, userId = null, onCalendarReminder, calendarReminderLoading = false }) => {
+  const { formatMoney, parseAmount, categoryLabel, categoryColor, typeLabel, currencySymbol, locale, t } = usePreferences();
   const [editField, setEditField] = useState<EditField>(null);
   const [editStr, setEditStr] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const [hovered, setHovered] = useState(false);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitNames, setSplitNames] = useState<string[]>(bill.thirdPartyNames ?? ['']);
 
   useEffect(() => {
     if (editField && inputRef.current) {
@@ -87,6 +92,19 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
   const isCardInstallment = bill.type === 'parcela' && bill.category !== 'financiamento' && bill.cardPaymentMethod !== 'debito_pix';
   // O seletor só aparece na conta que pesa na fatura; nas outras ele seria um campo morto.
   const showCardPicker = Boolean(paymentCards && paymentCards.length > 0) && isOnCreditCardBill(bill);
+  const splitIsValid = isValidThirdPartyNames(splitNames);
+  const splitLabel = locale === 'en'
+    ? { edit: 'Edit split', add: 'Split with others', save: 'Save split', cancel: 'Cancel', remove: 'Stop sharing' }
+    : { edit: 'Editar rateio', add: 'Dividir com terceiros', save: 'Salvar rateio', cancel: 'Cancelar', remove: 'Parar de dividir' };
+  const openSplitEditor = () => {
+    setSplitNames(bill.thirdPartyNames ?? ['']);
+    setSplitOpen((open) => !open);
+  };
+  const saveSplit = () => {
+    if (!splitIsValid) return;
+    onSave({ ...bill, thirdPartyNames: splitNames.map((name) => name.trim()) });
+    setSplitOpen(false);
+  };
 
   return (
     <div
@@ -266,6 +284,35 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
             </>
           )}
         </div>
+        {showSplitToggle && (
+          <div style={{ marginTop: 6 }}>
+            <button type="button" onClick={openSplitEditor} aria-expanded={splitOpen}
+              style={{ minHeight: 34, padding: '5px 8px', borderRadius: 5, border: '1px solid #252525', background: '#151515', color: bill.thirdPartyNames?.length ? '#93c5fd' : '#9a9a9a', cursor: 'pointer', font: 'inherit', fontSize: 10 }}>
+              {bill.thirdPartyNames?.length ? splitLabel.edit : splitLabel.add}
+            </button>
+            {splitOpen && (
+              <div style={{ marginTop: 8, maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <SharedSplitEditor totalCents={amountToCents(bill.amount)} names={splitNames} onChange={setSplitNames} />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" onClick={saveSplit} disabled={!splitIsValid}
+                    style={{ minHeight: 36, padding: '6px 10px', borderRadius: 5, border: '1px solid #234', background: splitIsValid ? '#111520' : '#151515', color: splitIsValid ? '#93c5fd' : '#666', cursor: splitIsValid ? 'pointer' : 'not-allowed', font: 'inherit', fontSize: 10 }}>
+                    {splitLabel.save}
+                  </button>
+                  {bill.thirdPartyNames?.length ? (
+                    <button type="button" onClick={() => { onSave({ ...bill, thirdPartyNames: undefined }); setSplitOpen(false); }}
+                      style={{ minHeight: 36, padding: '6px 10px', borderRadius: 5, border: '1px solid #252525', background: '#151515', color: '#b0b0b0', cursor: 'pointer', font: 'inherit', fontSize: 10 }}>
+                      {splitLabel.remove}
+                    </button>
+                  ) : null}
+                  <button type="button" onClick={() => setSplitOpen(false)}
+                    style={{ minHeight: 36, padding: '6px 10px', borderRadius: 5, border: '1px solid #252525', background: '#151515', color: '#b0b0b0', cursor: 'pointer', font: 'inherit', fontSize: 10 }}>
+                    {splitLabel.cancel}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {onCalendarReminder && !bill.isPaid && (
           <div style={{ marginTop: 2, alignSelf: 'flex-start' }}>
             <CalendarReminderButton added={Boolean(bill.calendarEventId)} loading={calendarReminderLoading} onClick={onCalendarReminder} />

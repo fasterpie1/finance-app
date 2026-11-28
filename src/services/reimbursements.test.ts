@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { isValidElement, type ChangeEvent, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { BudgetMonth, CreditCardTransaction, ReimbursementReceipt } from '../types';
+import type { Bill, BudgetMonth, CreditCardTransaction, ReimbursementReceipt } from '../types';
 import { getCardCharges, getMonthPlannedCents, getThirdPartyTotalsCents } from './cardTransactions';
-import { addReimbursementReceipt, getReimbursementBalances, isValidReimbursementDate, removeReimbursementReceipt } from './reimbursements';
+import { addReimbursementReceipt, getReimbursementBalances, getReimbursementItemsForPerson, isValidReimbursementDate, removeReimbursementReceipt } from './reimbursements';
+import { getReimbursementImageSummary } from './reimbursementImage';
 import { ReimbursementPanel, type ReimbursementPanelProps } from '../components/ReimbursementPanel';
 
 function tx(overrides: Partial<CreditCardTransaction> = {}): CreditCardTransaction {
@@ -25,7 +26,12 @@ function freeze<T>(value: T): T {
   return value;
 }
 const transactionsOf = (value: BudgetMonth) => (value.creditCardInvoices ?? []).flatMap((invoice) => invoice.transactions);
-const balancesOf = (value: BudgetMonth) => getReimbursementBalances(transactionsOf(value), value.reimbursementReceipts ?? []);
+const transactionCardIdsOf = (value: BudgetMonth) => new Map((value.creditCardInvoices ?? []).flatMap((invoice) => (
+  invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)
+)));
+const balancesOf = (value: BudgetMonth) => getReimbursementBalances(
+  transactionsOf(value), value.reimbursementReceipts ?? [], value.bills, transactionCardIdsOf(value),
+);
 
 // Local handler harness: no DOM, persistence, network, environment files or real data.
 const hooks = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
@@ -123,6 +129,38 @@ describe('getReimbursementBalances', () => {
     expect(getReimbursementBalances(transactions, receipts)[0].receivedCents).toBe(3000);
     expect(getReimbursementBalances([], [])).toEqual([]);
   });
+
+  it('consolidates credit, debit/Pix and fixed bills, deduplicating card-linked imports', () => {
+    const bills: Bill[] = [
+      { id: 'fixed', name: 'Internet', category: 'internet', amount: 30, dueDay: 10, type: 'mensal', isPaid: false, month: 'Outubro', note: '', thirdPartyNames: ['Ana'] },
+      { id: 'pix', name: 'Almoço Pix', category: 'alimentacao', amount: 20, dueDay: 10, type: 'variavel', isPaid: false, month: 'Outubro', note: '', cardPaymentMethod: 'debito_pix', thirdPartyNames: ['Ana', 'Bia'] },
+      { id: 'card-fixed', name: 'Academia', category: 'saude', amount: 40, dueDay: 10, type: 'mensal', isPaid: false, month: 'Outubro', note: '', isOnCreditCard: true, cardId: 'c6', thirdPartyNames: ['Ana'] },
+    ];
+    const transactions = [
+      tx({ id: 'imported-academia', invoiceId: 'c6-invoice', merchant: 'ACADEMIA FITNESS', amountCents: 4000, owner: 'ME' }),
+      tx({ id: 'spotify', invoiceId: 'c6-invoice', merchant: 'Spotify', amountCents: 9000, owner: 'SHARED',
+        personalAmountCents: 3000, thirdPartyShares: [{ personName: 'Ana', amountCents: 3000 }, { personName: 'Bia', amountCents: 3000 }] }),
+    ];
+    const cardIds = new Map([['imported-academia', 'c6'], ['spotify', 'c6']]);
+
+    expect(getReimbursementBalances(transactions, [], bills, cardIds)).toEqual([
+      { name: 'Ana', owedCents: 7166, receivedCents: 0, remainingCents: 7166, creditCents: 0 },
+      { name: 'Bia', owedCents: 3666, receivedCents: 0, remainingCents: 3666, creditCents: 0 },
+    ]);
+    expect(getReimbursementItemsForPerson('Ana', transactions, bills, cardIds)).toHaveLength(4);
+    const image = getReimbursementImageSummary('Ana', 'Outubro 2026', transactions, [], bills, cardIds);
+    expect(image.items).toHaveLength(4);
+    expect(image.owedCents).toBe(7166);
+  });
+
+  it('does not match a linked fixed bill against an import from a different card', () => {
+    const bill: Bill = {
+      id: 'card-fixed', name: 'Academia', category: 'saude', amount: 40, dueDay: 10, type: 'mensal',
+      isPaid: false, month: 'Outubro', note: '', isOnCreditCard: true, cardId: 'c6', thirdPartyNames: ['Ana'],
+    };
+    const imported = tx({ id: 'other-card', invoiceId: 'other-invoice', merchant: 'ACADEMIA FITNESS', amountCents: 4000, owner: 'ME' });
+    expect(getReimbursementBalances([imported], [], [bill], new Map([[imported.id, 'other-card']]))[0].owedCents).toBe(2000);
+  });
 });
 
 describe('addReimbursementReceipt', () => {
@@ -159,6 +197,21 @@ describe('addReimbursementReceipt', () => {
     expect(balancesOf(addReimbursementReceipt(original, receipt({ id: 'settle', amountCents: 300 })))[0].remainingCents).toBe(0);
     const creditOnly = month({ creditCardInvoices: [], reimbursementReceipts: [receipt()] });
     expect(addReimbursementReceipt(creditOnly, receipt({ id: 'new', amountCents: 1 }))).toBe(creditOnly);
+  });
+
+  it('validates receipts against the consolidated balance, including bills outside the card invoice', () => {
+    const original = month({
+      creditCardInvoices: [],
+      bills: [{
+        id: 'pix', name: 'Corrida Pix', category: 'transporte', amount: 50, dueDay: 10,
+        type: 'variavel', isPaid: false, month: 'Outubro', note: '', cardPaymentMethod: 'debito_pix',
+        thirdPartyNames: ['Pessoa Teste'],
+      }],
+    });
+    const added = addReimbursementReceipt(original, receipt({ amountCents: 2500 }));
+    expect(added).not.toBe(original);
+    expect(balancesOf(added)[0]).toMatchObject({ owedCents: 2500, receivedCents: 2500, remainingCents: 0 });
+    expect(addReimbursementReceipt(added, receipt({ id: 'overpay', amountCents: 1 }))).toBe(added);
   });
 
   it.each([0, -1, 1.25, NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects invalid cents %s by identity', (amountCents) => {

@@ -35,6 +35,35 @@ export function isValidThirdPartyNames(names: string[]): boolean {
     && new Set(cleaned.map((name) => name.toLocaleLowerCase())).size === cleaned.length;
 }
 
+export function getBillThirdPartyShares(bill: Bill): ThirdPartyShare[] {
+  const names = bill.thirdPartyNames;
+  if (!Array.isArray(names) || !names.every((name) => typeof name === 'string')
+    || !isValidThirdPartyNames(names) || !Number.isFinite(bill.amount) || bill.amount <= 0) return [];
+  return splitAmountEqually(amountToCents(bill.amount), names).thirdPartyShares;
+}
+
+export function getBillPersonalAmountCents(bill: Bill): number {
+  const thirdPartyCents = getBillThirdPartyShares(bill)
+    .reduce((total, share) => total + share.amountCents, 0);
+  return amountToCents(bill.amount) - thirdPartyCents;
+}
+
+export function applyCardBillSplit(
+  transaction: CreditCardTransaction,
+  bill: Bill | undefined,
+): CreditCardTransaction {
+  const shares = bill ? getBillThirdPartyShares(bill) : [];
+  if (!bill || shares.length === 0 || !bill.thirdPartyNames) return transaction;
+  const allocation = splitAmountEqually(amountToCents(bill.amount), bill.thirdPartyNames);
+  return {
+    ...transaction,
+    owner: 'SHARED',
+    personalAmountCents: allocation.personalAmountCents,
+    thirdPartyName: shares[0]?.personName,
+    thirdPartyShares: shares,
+  };
+}
+
 /** Rateio igual em centavos; qualquer sobra fica na parte do titular do cartão. */
 export function splitAmountEqually(totalCents: number, names: string[]): {
   personalAmountCents: number;
@@ -138,13 +167,20 @@ function sharesChargeName(billName: string, merchant: string): boolean {
   return tokens(merchant).some((token) => mine.includes(token));
 }
 
-export function getUnimportedCardBills(
+export interface CardBillMatch {
+  bill: Bill;
+  transaction: CreditCardTransaction;
+  billIndex: number;
+}
+
+export function getCardBillMatches(
   bills: Bill[],
   transactions: CreditCardTransaction[],
   transactionCardIds?: ReadonlyMap<string, string | undefined>,
-): Bill[] {
+): CardBillMatch[] {
   const matchedIndexes = new Set<number>();
-  return bills.filter((bill) => {
+  const matches: CardBillMatch[] = [];
+  bills.forEach((bill, billIndex) => {
     const isInstallment = (bill.installmentTotal ?? 1) > 1;
     const cents = amountToCents(bill.amount);
     const index = transactions.findIndex((transaction, transactionIndex) => {
@@ -159,10 +195,20 @@ export function getUnimportedCardBills(
         && (transaction.installmentTotal ?? 1) === (bill.installmentTotal ?? 1)
       );
     });
-    if (index < 0) return true;
+    if (index < 0) return;
     matchedIndexes.add(index);
-    return false;
+    matches.push({ bill, transaction: transactions[index], billIndex });
   });
+  return matches;
+}
+
+export function getUnimportedCardBills(
+  bills: Bill[],
+  transactions: CreditCardTransaction[],
+  transactionCardIds?: ReadonlyMap<string, string | undefined>,
+): Bill[] {
+  const matchedIndexes = new Set(getCardBillMatches(bills, transactions, transactionCardIds).map(({ billIndex }) => billIndex));
+  return bills.filter((_, index) => !matchedIndexes.has(index));
 }
 
 // As contas pendentes já passaram pela correspondência; repetir o filtro consumiria a mesma linha duas vezes.
@@ -197,14 +243,35 @@ export interface CardCharges {
 export function getCardCharges(invoices: CreditCardInvoice[], bills: Bill[]): CardCharges {
   const transactions = invoices.flatMap((invoice) => invoice.transactions);
   const transactionCardIds = new Map(invoices.flatMap((invoice) => invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)));
-  const pendingBills = getUnimportedCardBills(bills.filter(isOnCreditCardBill), transactions, transactionCardIds);
+  const cardBills = bills.filter(isOnCreditCardBill);
+  const matches = getCardBillMatches(cardBills, transactions, transactionCardIds);
+  const billByTransactionId = new Map(matches.map(({ bill, transaction }) => [transaction.id, bill]));
+  const transactionsWithBillSplits = transactions.map((transaction) => (
+    applyCardBillSplit(transaction, billByTransactionId.get(transaction.id))
+  ));
+  const matchedBillIndexes = new Set(matches.map(({ billIndex }) => billIndex));
+  const pendingBills = cardBills.filter((_, index) => !matchedBillIndexes.has(index));
   const pendingCents = pendingBills.reduce((total, bill) => total + amountToCents(bill.amount), 0);
+  const pendingThirdPartyCents = pendingBills.reduce((total, bill) => (
+    total + getBillThirdPartyShares(bill).reduce((sum, share) => sum + share.amountCents, 0)
+  ), 0);
+  const transactionById = new Map(transactionsWithBillSplits.map((transaction) => [transaction.id, transaction]));
+  const invoicesWithBillSplits = invoices.map((invoice) => ({
+    ...invoice,
+    transactions: invoice.transactions.map((transaction) => (
+      transactionById.get(transaction.id) ?? transaction
+    )),
+  }));
   return {
     totalCents: getCardTotalWithPendingBillsCents(invoices, pendingBills),
-    personalCents: invoices.reduce((total, invoice) => total + getInvoicePersonalTotalCents(invoice), 0) + pendingCents,
-    thirdPartyCents: invoices.reduce((total, invoice) => total + getInvoiceThirdPartyTotalCents(invoice), 0),
-    sharedCents: transactions.reduce((total, transaction) => (
+    personalCents: invoicesWithBillSplits.reduce((total, invoice) => total + getInvoicePersonalTotalCents(invoice), 0)
+      + pendingBills.reduce((total, bill) => total + getBillPersonalAmountCents(bill), 0),
+    thirdPartyCents: invoicesWithBillSplits.reduce((total, invoice) => total + getInvoiceThirdPartyTotalCents(invoice), 0)
+      + pendingThirdPartyCents,
+    sharedCents: transactionsWithBillSplits.reduce((total, transaction) => (
       transaction.owner === 'SHARED' ? total + transaction.amountCents : total
+    ), 0) + pendingBills.reduce((total, bill) => (
+      getBillThirdPartyShares(bill).length > 0 ? total + amountToCents(bill.amount) : total
     ), 0),
     chargeCents: invoices.reduce((total, invoice) => total + getInvoiceChargeTotalCents(invoice), 0) + pendingCents,
     pendingBills,
@@ -215,7 +282,7 @@ export function getCardCharges(invoices: CreditCardInvoice[], bills: Bill[]): Ca
  *  A sobra prevista e o ritmo por dia usam a mesma fórmula para nunca divergirem. */
 export function getMonthPlannedCents(bills: Bill[], invoices: CreditCardInvoice[]): number {
   const plainCents = bills.reduce((total, bill) => (
-    isOnCreditCardBill(bill) ? total : total + amountToCents(bill.amount)
+    isOnCreditCardBill(bill) ? total : total + getBillPersonalAmountCents(bill)
   ), 0);
   return plainCents + getCardCharges(invoices, bills).personalCents;
 }

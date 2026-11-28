@@ -1834,6 +1834,68 @@ body[data-theme='light'] .chart-point { fill: #ffffff !important; }
   }
 }
 
+/* Pequenos sinais de interação nas seções e no gráfico por categoria. */
+.app-section-toggle {
+  transition: transform 150ms var(--ui-motion-ease);
+  touch-action: manipulation;
+}
+
+.app-section-toggle:active {
+  transform: scale(0.99);
+}
+
+.app-section-content {
+  transform-origin: 50% 0;
+  animation: section-content-enter 240ms var(--ui-motion-ease) both;
+}
+
+@keyframes section-content-enter {
+  0% { opacity: 0; transform: translate3d(0, 7px, 0); }
+  75% { opacity: 1; transform: translate3d(0, -1px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.category-chart-segment {
+  stroke-dashoffset: var(--segment-offset);
+  animation: category-segment-draw 520ms var(--ui-motion-ease) both;
+}
+
+@keyframes category-segment-draw {
+  0% { opacity: 0.45; stroke-dasharray: 0 var(--chart-circumference); }
+  75% { opacity: 1; }
+  100% { opacity: 1; stroke-dasharray: var(--segment-dash); }
+}
+
+.category-chart-row {
+  animation: category-row-enter 220ms var(--ui-motion-ease) both;
+  transition: transform 150ms var(--ui-motion-ease);
+}
+
+@keyframes category-row-enter {
+  0% { opacity: 0; transform: translate3d(0, 4px, 0); }
+  75% { opacity: 1; transform: translate3d(0, -0.5px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.category-chart-row:active { transform: scale(0.99); }
+
+.category-chart-details {
+  animation: section-content-enter 220ms var(--ui-motion-ease) both;
+}
+
+@media (hover: hover) {
+  .app-section-toggle:hover { transform: translateX(2px); }
+  .category-chart-row:hover { transform: translateX(2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-section-toggle,
+  .app-section-content,
+  .category-chart-segment,
+  .category-chart-row,
+  .category-chart-details { animation: none !important; transition: none !important; }
+}
+
 .monthly-limit-hero {
   --limit-accent: #34d399;
   background: linear-gradient(145deg, #151917 0%, #111 68%);
@@ -3037,4 +3099,207 @@ body[data-theme='light'] [style*='color: rgb(154, 154, 154)'] {
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
+}
+
+/* Ajustes visuais e motion leve; a paleta financeira original permanece intacta. */
+:root {
+  --ui-motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --ui-surface: #131313;
+  --ui-surface-raised: #181818;
+  --ui-border: #262626;
+  --ui-nav-ink: #e5e7eb;
+  --ui-nav-wash: rgba(255, 255, 255, 0.065);
+}
+
+body[data-theme='light'] {
+  --ui-surface: #ffffff;
+  --ui-surface-raised: #f8fafc;
+  --ui-border: #dfe4ea;
+  --ui-nav-ink: #334155;
+  --ui-nav-wash: rgba(51, 65, 85, 0.07);
+}
+
+:where(button, [role='button'], input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--ui-nav-ink);
+  outline-offset: 3px;
+}
+
+.app-content-dashboard > .theme-month-selector {
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
+}
+
+.theme-month-selector button {
+  border-radius: 999px !important;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease !important;
+}
+
+.theme-month-selector button:hover {
+  background: var(--ui-surface-raised) !important;
+  border-color: var(--ui-border) !important;
+}
+
+.theme-month-selector button:active,
+.app-nav button:not(.app-nav-add):active,
+.app-nav-add:active {
+  transform: scale(0.97);
+}
+
+.theme-month-selector button.theme-month-active,
+.app-nav button.is-active:not(.app-nav-add) {
+  background: var(--ui-nav-wash) !important;
+  border-color: color-mix(in srgb, var(--ui-nav-ink) 24%, var(--ui-border)) !important;
+  color: var(--ui-nav-ink) !important;
+}
+
+.app-nav button.is-active:not(.app-nav-add) span {
+  color: var(--ui-nav-ink) !important;
+}
+
+.monthly-limit-hero {
+  border-radius: 20px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.theme-summary-card {
+  min-width: 0;
+  border-color: var(--ui-border) !important;
+  background: linear-gradient(145deg, var(--ui-surface-raised), var(--ui-surface)) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  transition: transform 160ms var(--ui-motion-ease), border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.theme-summary-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--ui-nav-ink) 18%, var(--ui-border)) !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.app-section {
+  border-radius: 14px !important;
+  border-color: var(--ui-border) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+}
+
+.theme-bill-row,
+.theme-inline-row,
+.theme-card-view > div {
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms var(--ui-motion-ease);
+}
+
+.theme-bill-row:hover,
+.theme-inline-row:hover {
+  border-color: color-mix(in srgb, var(--ui-nav-ink) 16%, var(--ui-border)) !important;
+}
+
+.app-nav {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 4px) !important;
+  backdrop-filter: saturate(1.2);
+}
+
+.app-nav button:not(.app-nav-add) {
+  min-height: 48px;
+  border-radius: 14px;
+  transition: color 150ms ease, background-color 150ms ease, transform 150ms var(--ui-motion-ease);
+}
+
+.app-nav-add {
+  transition: transform 160ms var(--ui-motion-ease), box-shadow 160ms ease;
+}
+
+.app-nav-add:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.settings-backdrop { animation: ui-backdrop-in 180ms ease-out both; }
+
+@keyframes ui-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+body[data-theme='light'] .monthly-limit-hero {
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+body[data-theme='light'] .theme-summary-card:hover {
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+}
+
+body[data-theme='light'] .app-section {
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+}
+
+@media (hover: none) {
+  .theme-summary-card:hover,
+  .app-nav-add:hover { transform: none; }
+}
+
+/* Pequeno pico aos 75% e assentamento no fim; aplicado só à troca de tela e ao sheet. */
+@keyframes app-page-settle {
+  0% { opacity: 0; transform: translate3d(0, 6px, 0); }
+  75% { opacity: 1; transform: translate3d(0, -1px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes quick-sheet-settle {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0); }
+  75% { opacity: 1; transform: translate3d(0, -1px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.app-content { animation: app-page-settle 240ms var(--ui-motion-ease) both; }
+.quick-entry-sheet { animation: quick-sheet-settle 280ms var(--ui-motion-ease) both; }
+
+.theme-bill-row button,
+.theme-inline-row button,
+.theme-card-view button,
+.theme-chart-toggle,
+.theme-ai-suggestion,
+.settings-action,
+.quick-entry-sheet button,
+.transactions-view button,
+.app-header button {
+  transition: transform 150ms var(--ui-motion-ease), color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.theme-bill-row button:not(:disabled):active,
+.theme-inline-row button:not(:disabled):active,
+.theme-card-view button:not(:disabled):active,
+.theme-chart-toggle:not(:disabled):active,
+.theme-ai-suggestion:not(:disabled):active,
+.settings-action:not(:disabled):active,
+.quick-entry-sheet button:not(:disabled):active,
+.transactions-view button:not(:disabled):active,
+.app-header button:not(:disabled):active { transform: scale(0.97); }
+
+@media (hover: hover) {
+  .transactions-row:hover {
+    background: color-mix(in srgb, var(--ui-surface-raised) 65%, transparent);
+  }
+
+  .theme-chart-toggle:not(:disabled):hover,
+  .theme-ai-suggestion:not(:disabled):hover,
+  .quick-entry-examples button:hover {
+    border-color: color-mix(in srgb, var(--ui-nav-ink) 24%, var(--ui-border)) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-content,
+  .quick-entry-sheet,
+  .settings-backdrop { animation: none !important; }
+
+  .theme-month-selector button,
+  .app-nav button,
+  .theme-summary-card,
+  .theme-bill-row button,
+  .theme-inline-row button,
+  .theme-card-view button,
+  .theme-chart-toggle,
+  .theme-ai-suggestion,
+  .settings-action,
+  .quick-entry-sheet button,
+  .transactions-view button,
+  .app-header button { transition: none !important; }
 }

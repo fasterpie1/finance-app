@@ -1,7 +1,10 @@
 import { MONTH_NAMES, MONTH_NAMES_EN, type Bill, type BudgetMonth, type CategoryId, type CreditCardInvoice, type CreditCardTransaction } from '../types';
 import {
+  applyCardBillSplit,
   centsToAmount,
+  getBillPersonalAmountCents,
   getCardCharges,
+  getCardBillMatches,
   getCardTotalWithPendingBillsCents,
   getChargeImpactCents,
   getPersonalImpactCents,
@@ -168,19 +171,30 @@ export function getAssistantCategoryTotals(month: BudgetMonth, universe: Assista
     totals.set(label, entry);
   };
   const invoices = month.creditCardInvoices ?? [];
-  const transactions = invoices.flatMap((invoice) => invoice.transactions).filter((transaction) => transaction.type !== 'PAYMENT');
+  const allTransactions = invoices.flatMap((invoice) => invoice.transactions);
+  const transactionCardIds = new Map(invoices.flatMap((invoice) => (
+    invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)
+  )));
+  const cardBillMatches = getCardBillMatches(
+    month.bills.filter(isOnCreditCardBill),
+    allTransactions,
+    transactionCardIds,
+  );
+  const billByTransactionId = new Map(cardBillMatches.map(({ bill, transaction }) => [transaction.id, bill]));
+  const transactions = allTransactions.filter((transaction) => transaction.type !== 'PAYMENT');
   transactions.forEach((transaction) => {
-    const label = transaction.category ? universe.categoryLabel(transaction.category) : 'Sem categoria';
-    push(label, getPersonalImpactCents(transaction), getChargeImpactCents(transaction), 'credit');
+    const adjusted = applyCardBillSplit(transaction, billByTransactionId.get(transaction.id));
+    const label = adjusted.category ? universe.categoryLabel(adjusted.category) : 'Sem categoria';
+    push(label, getPersonalImpactCents(adjusted), getChargeImpactCents(adjusted), 'credit');
   });
   // Só as contas do cartão que ainda não vieram numa fatura importada, senão somam em dobro.
   getCardCharges(invoices, month.bills).pendingBills.forEach((bill) => {
     const cents = Math.round(bill.amount * 100);
-    push(universe.categoryLabel(bill.category), cents, cents, 'credit');
+    push(universe.categoryLabel(bill.category), getBillPersonalAmountCents(bill), cents, 'credit');
   });
   month.bills.filter((bill) => !isOnCreditCardBill(bill)).forEach((bill) => {
     const cents = Math.round(bill.amount * 100);
-    push(universe.categoryLabel(bill.category), cents, cents, bill.cardPaymentMethod === 'debito_pix' ? 'debit_pix' : 'outside');
+    push(universe.categoryLabel(bill.category), getBillPersonalAmountCents(bill), cents, bill.cardPaymentMethod === 'debito_pix' ? 'debit_pix' : 'outside');
   });
   return [...totals.entries()]
     .sort((a, b) => b[1].chargeCents - a[1].chargeCents)
