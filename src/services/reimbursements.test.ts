@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { isValidElement, type ChangeEvent, type FormEvent, type ReactElement, type ReactNode } from 'react';
+import { isValidElement, type ChangeEvent, type CSSProperties, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bill, BudgetMonth, CreditCardTransaction, ReimbursementReceipt } from '../types';
 import { getCardCharges, getMonthPlannedCents, getThirdPartyTotalsCents } from './cardTransactions';
@@ -304,6 +304,7 @@ describe('removeReimbursementReceipt and financial invariants', () => {
 type ElementProps = {
   children?: ReactNode; type?: string; id?: string; role?: string; value?: string; hidden?: boolean;
   disabled?: boolean; 'aria-label'?: string; 'aria-invalid'?: boolean; 'aria-expanded'?: boolean; 'aria-describedby'?: string;
+  style?: CSSProperties;
   onClick?: () => void; onChange?: (event: ChangeEvent<HTMLInputElement>) => void; onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
 };
 type Element = ReactElement<ElementProps>;
@@ -362,17 +363,21 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     expect(view.props().onRemove).not.toHaveBeenCalled();
   });
 
-  it('opens a blank draft with today from local calendar fields and accessible errors', () => {
+  it('prefills the outstanding balance and uses today from local calendar fields', () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date(2026, 9, 15, 23, 59));
       const view = panel();
       view.click('Registrar recebimento');
-      expect(view.input('-amount').props.value).toBe('');
+      expect(view.input('-amount').props.value).toBe('100,00');
       expect(view.input('-date').props.value).toBe('2026-10-15');
-      expect(view.button('Salvar').props.disabled).toBe(true);
-      expect(view.input('-amount').props['aria-invalid']).toBe(true);
-      expect(view.nodes().some((node) => node.props.role === 'alert' && node.props.id === view.input('-amount').props['aria-describedby'])).toBe(true);
+      expect(view.button('Salvar').props.disabled).toBe(false);
+      expect(view.input('-amount').props['aria-invalid']).toBe(false);
+      expect(view.nodes().some((node) => node.props.role === 'alert' && node.props.id === view.input('-amount').props['aria-describedby'])).toBe(false);
+
+      const partial = panel({ receipts: [receipt({ amountCents: 3000 })] });
+      partial.click('Registrar recebimento');
+      expect(partial.input('-amount').props.value).toBe('70,00');
     } finally { vi.useRealTimers(); }
   });
 
@@ -388,7 +393,7 @@ describe('ReimbursementPanel local interactions and privacy', () => {
       expect(view.nodes().some((node) => node.type === 'form')).toBe(false);
     }
     view.click('Registrar recebimento');
-    expect(view.input('-amount').props.value).toBe('');
+    expect(view.input('-amount').props.value).toBe('100,00');
     view.change('-amount', '10');
     view.click('Cancelar');
     expect(view.props().onAdd).toHaveBeenCalledTimes(2);
@@ -454,6 +459,18 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     expect(preferences.money).not.toHaveBeenCalled();
   });
 
+  it('shows unpaid balances in red and fully received balances in green', () => {
+    const unpaid = panel();
+    const unpaidStatus = unpaid.nodes().find((node) => node.props.role === 'status');
+    expect(textOf(unpaidStatus?.props.children)).toBe('Pendente');
+    expect(unpaidStatus?.props.style?.color).toBe('var(--spending-negative)');
+
+    const received = panel({ receipts: [receipt({ amountCents: 10000 })] });
+    const receivedStatus = received.nodes().find((node) => node.props.role === 'status');
+    expect(textOf(receivedStatus?.props.children)).toBe('Recebido');
+    expect(receivedStatus?.props.style?.color).toBe('var(--spending-positive)');
+  });
+
   it('uses English local copy/preferences and resets draft/history on person change', () => {
     preferences.locale = 'en';
     const view = panel({ receipts: [receipt()] });
@@ -465,7 +482,7 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     view.render({ personName: 'Outra Pessoa', transactions: [tx({ thirdPartyName: 'Outra Pessoa' })] });
     expect(view.nodes().some((node) => node.type === 'form' || node.type === 'li')).toBe(false);
     view.click('Record receipt');
-    expect(view.input('-amount').props.value).toBe('');
+    expect(view.input('-amount').props.value).toBe('100.00');
     expect(view.props().onAdd).not.toHaveBeenCalled();
     expect(view.props().onRemove).not.toHaveBeenCalled();
   });

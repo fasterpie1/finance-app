@@ -21,6 +21,7 @@ export interface ReimbursementPanelProps {
 const copy = {
   'pt-BR': {
     title: 'Devoluções', owed: 'A receber', received: 'Recebido', remaining: 'Falta',
+    statusReceived: 'Recebido', statusPending: 'Pendente',
     credit: 'Crédito excedente', creditHint: 'Os recebimentos superam a despesa atual. O histórico foi preservado.',
     register: 'Registrar recebimento', history: 'Histórico', undo: 'Desfazer', receipt: 'Recebimento',
     date: 'Data do recebimento', empty: 'Nenhum recebimento registrado.',
@@ -36,6 +37,7 @@ const copy = {
   },
   en: {
     title: 'Reimbursements', owed: 'To receive', received: 'Received', remaining: 'Remaining',
+    statusReceived: 'Received', statusPending: 'Pending',
     credit: 'Excess credit', creditHint: 'Receipts exceed the current expense. History has been preserved.',
     register: 'Record receipt', history: 'History', undo: 'Undo', receipt: 'Receipt',
     date: 'Receipt date', empty: 'No receipts recorded.',
@@ -68,6 +70,14 @@ function todayLocal(): string {
   return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 }
 
+function formatAmountDraft(cents: number, locale: string): string {
+  return new Intl.NumberFormat(locale === 'en' ? 'en-US' : locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    useGrouping: false,
+  }).format(cents / 100);
+}
+
 /** The parent mounts this only for a person: filter.slice('person:'.length). */
 export function ReimbursementPanel(props: ReimbursementPanelProps) {
   const name = props.personName.trim();
@@ -93,6 +103,8 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
   const receivedCents = balance?.receivedCents ?? 0;
   const remainingCents = balance?.remainingCents ?? 0;
   const creditCents = balance?.creditCents ?? 0;
+  const hasReimbursement = owedCents !== 0 || receivedCents > 0;
+  const isSettled = remainingCents === 0;
   const imageSummary = getReimbursementImageSummary(
     personName,
     periodLabel ?? (locale === 'en' ? 'Selected month' : 'Mês selecionado'),
@@ -120,6 +132,11 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
   const nameError = personName.length > 120 ? text.nameInvalid : '';
   const canSave = !amountError && !dateError && !nameError;
   const imageText = text;
+  const stats = [
+    { label: text.owed, cents: owedCents },
+    { label: text.received, cents: receivedCents, color: receivedCents > 0 ? 'var(--spending-positive)' : owedCents > 0 ? 'var(--spending-negative)' : undefined },
+    { label: text.remaining, cents: remainingCents, color: remainingCents > 0 ? 'var(--spending-negative)' : owedCents > 0 ? 'var(--spending-positive)' : undefined },
+  ];
 
   const saveImage = (blob: Blob) => {
     const safeName = personName.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -171,8 +188,7 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
     setFormOpen(false);
   };
   const openForm = () => {
-    // Never prefill the outstanding amount, including in private mode.
-    setAmountDraft('');
+    setAmountDraft(hideValues ? '' : formatAmountDraft(remainingCents, locale));
     setDateDraft(todayLocal());
     setFormOpen(true);
   };
@@ -181,13 +197,21 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
     <section className="spending-insights spending-card spending-reimbursements" aria-labelledby={`${id}-title`}
       style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 16, borderRadius: 12,
         border: '1px solid var(--spending-border)', background: 'var(--spending-surface)', color: 'var(--spending-text)' }}>
-      <h3 id={`${id}-title`} style={{ margin: 0, overflowWrap: 'anywhere' }}>{text.title} — {personName}</h3>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+        <h3 id={`${id}-title`} style={{ margin: 0, overflowWrap: 'anywhere' }}>{text.title} — {personName}</h3>
+        {hasReimbursement && (
+          <span role="status" style={{ color: isSettled ? 'var(--spending-positive)' : 'var(--spending-negative)',
+            fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
+            {isSettled ? text.statusReceived : text.statusPending}
+          </span>
+        )}
+      </div>
       <p className="spending-muted" style={{ margin: 0, color: 'var(--spending-muted)', fontSize: 12 }}>{text.hint}</p>
       <dl className="spending-stats" style={{ ...rowStyle, margin: 0 }}>
-        {[[text.owed, owedCents], [text.received, receivedCents], [text.remaining, remainingCents]].map(([label, cents]) => (
+        {stats.map(({ label, cents, color }) => (
           <div className="spending-stat" key={String(label)} style={{ flex: '1 1 120px', minWidth: 0 }}>
             <dt style={{ color: 'var(--spending-muted)', fontSize: 12 }}>{label}</dt>
-            <dd style={{ margin: '4px 0 0', fontWeight: 600, overflowWrap: 'anywhere' }}>{money(Number(cents))}</dd>
+            <dd style={{ margin: '4px 0 0', fontWeight: 600, overflowWrap: 'anywhere', color }}>{money(cents)}</dd>
           </div>
         ))}
       </dl>

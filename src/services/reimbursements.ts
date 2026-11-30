@@ -21,6 +21,8 @@ export interface ReimbursementItem {
   merchant: string;
   date?: string;
   amountCents: number;
+  installmentCurrent?: number;
+  installmentTotal?: number;
 }
 
 /** Adds shared bills while replacing, not duplicating, a matching imported card charge. */
@@ -52,6 +54,8 @@ export function getReimbursementItems(
         merchant: transaction.merchant.trim() || 'Compra',
         date: transaction.date,
         amountCents: sign * amountCents,
+        installmentCurrent: transaction.installmentCurrent,
+        installmentTotal: transaction.installmentTotal,
       });
     });
   });
@@ -63,6 +67,8 @@ export function getReimbursementItems(
         merchant: bill.name.trim() || 'Conta',
         date: bill.purchaseDate,
         amountCents,
+        installmentCurrent: bill.installmentCurrent,
+        installmentTotal: bill.installmentTotal,
       });
     });
   });

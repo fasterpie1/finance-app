@@ -5,6 +5,8 @@ export interface ReimbursementImageLine {
   merchant: string;
   date?: string;
   amountCents: number;
+  installmentCurrent?: number;
+  installmentTotal?: number;
 }
 
 export interface ReimbursementImageSummary {
@@ -29,7 +31,9 @@ export function getReimbursementImageSummary(
   const balance = getReimbursementBalances(transactions, receipts, bills, transactionCardIds)
     .find((group) => group.name.toLocaleLowerCase() === key);
   const items = getReimbursementItemsForPerson(personName, transactions, bills, transactionCardIds)
-    .map(({ merchant, date, amountCents }) => ({ merchant, date, amountCents }));
+    .map(({ merchant, date, amountCents, installmentCurrent, installmentTotal }) => ({
+      merchant, date, amountCents, installmentCurrent, installmentTotal,
+    }));
   return {
     personName: personName.trim(),
     periodLabel,
@@ -88,12 +92,14 @@ export async function createReimbursementPng(summary: ReimbursementImageSummary,
       eyebrow: 'SHARED EXPENSE SUMMARY', title: 'Shared expenses', period: 'Period',
       owed: 'Share assigned', received: 'Already received', remaining: 'Still due',
       items: 'ITEMS', share: 'PERSON’S SHARE', credit: 'Credit balance',
+      installment: 'Installment',
       footer: 'Amounts shown are this person’s share of each expense.',
     }
     : {
       eyebrow: 'RESUMO DE DESPESAS COMPARTILHADAS', title: 'Cobrança de despesas', period: 'Período',
       owed: 'Parte atribuída', received: 'Já recebido', remaining: 'Falta pagar',
       items: 'LANÇAMENTOS', share: 'PARTE DA PESSOA', credit: 'Crédito excedente',
+      installment: 'Parcela',
       footer: 'Os valores mostram apenas a parte desta pessoa em cada despesa.',
     };
 
@@ -150,10 +156,16 @@ export async function createReimbursementPng(summary: ReimbursementImageSummary,
     context.font = '600 22px system-ui, sans-serif';
     drawText(context, item.merchant, padding + 20, y + 32, width - padding * 2 - 280);
     const date = displayDate(item.date, locale);
-    if (date) {
+    const hasInstallment = Number.isSafeInteger(item.installmentCurrent)
+      && Number.isSafeInteger(item.installmentTotal)
+      && (item.installmentCurrent ?? 0) > 0
+      && (item.installmentTotal ?? 0) > 1;
+    const installment = hasInstallment ? `${text.installment} ${item.installmentCurrent}/${item.installmentTotal}` : '';
+    const subline = [date, installment].filter(Boolean).join(' · ');
+    if (subline) {
       context.fillStyle = '#8793a1';
       context.font = '17px system-ui, sans-serif';
-      context.fillText(date, padding + 20, y + 57);
+      drawText(context, subline, padding + 20, y + 57, width - padding * 2 - 280);
     }
     context.fillStyle = item.amountCents < 0 ? '#73d5a2' : '#e5eaf0';
     context.font = '600 22px system-ui, sans-serif';

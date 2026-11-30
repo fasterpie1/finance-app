@@ -114,6 +114,7 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
       style={{
         display: 'flex',
         alignItems: 'center',
+        flexWrap: 'wrap',
         gap: 12,
         background: editField ? '#161616' : '#131313',
         border: `1px solid ${editField ? '#252525' : hovered ? '#222' : '#1a1a1a'}`,
@@ -185,7 +186,7 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
       <div aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: categoryColor(bill.category), flexShrink: 0, opacity: 0.8 }} />
 
       {/* Nome */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {editField === 'name' ? (
             <input ref={inputRef} value={editStr} onChange={(e) => setEditStr(e.target.value)} onBlur={commit} onKeyDown={onKeyDown} style={{ ...editInputStyle, width: 160, fontWeight: 600 }} />
@@ -291,7 +292,7 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
               {bill.thirdPartyNames?.length ? splitLabel.edit : splitLabel.add}
             </button>
             {splitOpen && (
-              <div style={{ marginTop: 8, maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ marginTop: 8, width: '100%', maxWidth: 420, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <SharedSplitEditor totalCents={amountToCents(bill.amount)} names={splitNames} onChange={setSplitNames} />
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" onClick={saveSplit} disabled={!splitIsValid}

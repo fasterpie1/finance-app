@@ -382,8 +382,8 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
       ? <div className="transactions-empty">{t('noTransactionsInFilter')}</div>
       : <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {rows.map((transaction) => (
-        <div key={transaction.id} className="cc-transaction-row" style={{ background: '#131313', border: '1px solid #1e1e1e', borderRadius: 10, padding: '11px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
+        <div key={transaction.id} className="cc-transaction-row" style={{ background: '#131313', border: '1px solid #1e1e1e', borderRadius: 10, padding: '11px 14px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ flex: '1 1 220px', minWidth: 0 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <strong className="cc-merchant" style={{ fontSize: 13, color: '#d4d4d4' }}>{transaction.merchant}</strong>
               {transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1 && <span style={{ fontSize: 10, color: '#9a9a9a' }}>{typeLabel('parcela')} {transaction.installmentCurrent}/{transaction.installmentTotal}</span>}
@@ -413,40 +413,42 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
               {transaction.owner === 'THIRD_PARTY' && <input value={transaction.thirdPartyName ?? ''} onChange={(event) => updateTransaction(transaction.id, { thirdPartyName: event.target.value })} placeholder={t('who')} style={{ ...fieldStyle, width: 130, padding: '5px 8px', fontSize: 11 }} />}
               <span className="cc-owner-badge" style={{ fontSize: 10, color: '#9a9a9a' }}>{getOwnerLabel(transaction.owner)}</span>
             </div>
+            {transaction.owner === 'SHARED' && (
+              <details style={{ marginTop: 8, minWidth: 0, padding: '0 10px 10px', borderBottom: '1px solid #202020' }}>
+                <summary style={{ cursor: 'pointer', color: '#9a9a9a', fontSize: 11 }}>
+                  {locale === 'en' ? 'Edit equal split' : 'Editar rateio igual'}
+                </summary>
+                <div style={{ marginTop: 10, minWidth: 0 }}>
+                  <SharedSplitEditor
+                    totalCents={transaction.amountCents}
+                    names={splitDrafts[transaction.id] ?? getThirdPartyShares(transaction).map((share) => share.personName)}
+                    onChange={(names) => {
+                      setSplitDrafts((current) => ({ ...current, [transaction.id]: names }));
+                      if (!isValidThirdPartyNames(names)) return;
+                      const allocation = splitAmountEqually(transaction.amountCents, names);
+                      updateTransaction(transaction.id, {
+                        ...allocation,
+                        thirdPartyName: allocation.thirdPartyShares[0]?.personName,
+                      });
+                    }}
+                  />
+                </div>
+              </details>
+            )}
           </div>
-          {transaction.owner === 'SHARED' && (
-            <details style={{ margin: '0 42px 10px 0', padding: '0 10px 10px', borderBottom: '1px solid #202020' }}>
-              <summary style={{ cursor: 'pointer', color: '#9a9a9a', fontSize: 11 }}>
-                {locale === 'en' ? 'Edit equal split' : 'Editar rateio igual'}
-              </summary>
-              <div style={{ marginTop: 10 }}>
-                <SharedSplitEditor
-                  totalCents={transaction.amountCents}
-                  names={splitDrafts[transaction.id] ?? getThirdPartyShares(transaction).map((share) => share.personName)}
-                  onChange={(names) => {
-                    setSplitDrafts((current) => ({ ...current, [transaction.id]: names }));
-                    if (!isValidThirdPartyNames(names)) return;
-                    const allocation = splitAmountEqually(transaction.amountCents, names);
-                    updateTransaction(transaction.id, {
-                      ...allocation,
-                      thirdPartyName: allocation.thirdPartyShares[0]?.personName,
-                    });
-                  }}
-                />
-              </div>
-            </details>
-          )}
-          <strong className={transaction.type === 'REFUND' ? 'cc-amount-refund' : 'cc-amount'} style={{ fontSize: 14, color: transaction.type === 'REFUND' ? '#10b981' : '#d4d4d4', whiteSpace: 'nowrap' }}>{hideValues ? '••••' : formatMoney(centsToAmount(transaction.amountCents))}</strong>
-          <button
-            type="button"
-            title={t('removeTransaction')}
-            aria-label={`${t('removeTransaction')} ${transaction.merchant}`}
-            onClick={() => setPendingRemoval(transaction)}
-            className="cc-transaction-remove"
-            style={{ background: 'transparent', border: '1px solid #2a1a1a', borderRadius: 6, color: '#e57373', cursor: 'pointer', width: 36, height: 36, fontSize: 18, lineHeight: 1 }}
-          >
-            ×
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto', flex: '0 0 auto' }}>
+            <strong className={transaction.type === 'REFUND' ? 'cc-amount-refund' : 'cc-amount'} style={{ fontSize: 14, color: transaction.type === 'REFUND' ? '#10b981' : '#d4d4d4', whiteSpace: 'nowrap' }}>{hideValues ? '••••' : formatMoney(centsToAmount(transaction.amountCents))}</strong>
+            <button
+              type="button"
+              title={t('removeTransaction')}
+              aria-label={`${t('removeTransaction')} ${transaction.merchant}`}
+              onClick={() => setPendingRemoval(transaction)}
+              className="cc-transaction-remove"
+              style={{ background: 'transparent', border: '1px solid #2a1a1a', borderRadius: 6, color: '#e57373', cursor: 'pointer', width: 36, height: 36, fontSize: 18, lineHeight: 1 }}
+            >
+              ×
+            </button>
+          </div>
         </div>
       ))}
       {bills.map((bill) => (

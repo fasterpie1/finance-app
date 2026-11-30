@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CreditCardTransaction } from '../types';
-import { getReimbursementImageSummary } from './reimbursementImage';
+import { createReimbursementPng, getReimbursementImageSummary } from './reimbursementImage';
 
 function transaction(overrides: Partial<CreditCardTransaction>): CreditCardTransaction {
   return {
@@ -40,5 +40,51 @@ describe('resumo de cobrança para imagem', () => {
     expect(summary.owedCents).toBe(2000);
     expect(summary.receivedCents).toBe(500);
     expect(summary.remainingCents).toBe(1500);
+  });
+
+  it('includes installment numbers for shared purchases and bills', () => {
+    const summary = getReimbursementImageSummary('Ana', 'Outubro 2026', [
+      transaction({ installmentCurrent: 3, installmentTotal: 12 }),
+    ], [], [{
+      id: 'bill',
+      name: 'Sofá',
+      category: 'compras',
+      amount: 120,
+      dueDay: 10,
+      type: 'parcela',
+      isPaid: false,
+      month: 'Outubro',
+      note: '',
+      installmentCurrent: 2,
+      installmentTotal: 6,
+      thirdPartyNames: ['Ana'],
+    }]);
+
+    expect(summary.items.map(({ installmentCurrent, installmentTotal }) => [installmentCurrent, installmentTotal]))
+      .toEqual([[3, 12], [2, 6]]);
+  });
+
+  it('renders the installment number on each image line', async () => {
+    const summary = getReimbursementImageSummary('Ana', 'Outubro 2026', [
+      transaction({ date: '10/10', installmentCurrent: 3, installmentTotal: 12 }),
+    ], []);
+    const renderedText: string[] = [];
+    const context = {
+      fillRect: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 8 }),
+      fillText: (text: string) => renderedText.push(text),
+    } as unknown as CanvasRenderingContext2D;
+    const canvas = {
+      getContext: () => context,
+      toBlob: (callback: BlobCallback) => callback(new Blob()),
+    } as unknown as HTMLCanvasElement;
+    vi.stubGlobal('document', { createElement: () => canvas });
+
+    try {
+      await createReimbursementPng(summary, 'pt-BR');
+      expect(renderedText).toContain('10/10 · Parcela 3/12');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
