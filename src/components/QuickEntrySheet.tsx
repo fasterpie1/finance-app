@@ -11,6 +11,7 @@ interface Props {
   successMessage?: string | null;
   /** Lote recém-lançado pela importação: mostra a onda com a quantidade e o total. */
   savedBatch?: { id: number; count: number; totalCents: number; source: 'invoice' | 'expense' } | null;
+  invoiceWaveInFullScreen?: boolean;
   assistantContent?: ReactNode;
   invoiceContent?: ReactNode;
   onClose: () => void;
@@ -57,6 +58,7 @@ export function QuickEntrySheet({
   mode,
   successMessage,
   savedBatch,
+  invoiceWaveInFullScreen = false,
   assistantContent,
   invoiceContent,
   onClose,
@@ -106,16 +108,21 @@ export function QuickEntrySheet({
           </div>
         </div>
         <p className="quick-entry-description">{text.description}</p>
-        {savedBatch?.source === 'invoice' ? null : savedBatch ? (
-          <SavedWave
-            key={savedBatch.id}
-            title={locale === 'en'
-              ? `${savedBatch.count} ${savedBatch.count === 1 ? 'transaction' : 'transactions'} saved`
-              : `${savedBatch.count} ${savedBatch.count === 1 ? 'lançamento salvo' : 'lançamentos salvos'}`}
-            total={formatMoney(savedBatch.totalCents / 100)}
-            totalLabel={locale === 'en' ? 'total' : 'no total'}
-            note={successMessage ?? undefined}
-          />
+        {savedBatch ? (
+          <div
+            aria-hidden={invoiceWaveInFullScreen || undefined}
+            style={invoiceWaveInFullScreen ? { visibility: 'hidden' } : undefined}
+          >
+            <SavedWave
+              key={savedBatch.id}
+              title={locale === 'en'
+                ? `${savedBatch.count} ${savedBatch.count === 1 ? 'transaction' : 'transactions'} saved`
+                : `${savedBatch.count} ${savedBatch.count === 1 ? 'lançamento salvo' : 'lançamentos salvos'}`}
+              total={formatMoney(savedBatch.totalCents / 100)}
+              totalLabel={locale === 'en' ? 'total' : 'no total'}
+              note={successMessage ?? undefined}
+            />
+          </div>
         ) : successMessage && <p key={successMessage} className="quick-entry-success is-wave" role="status">{successMessage}</p>}
         <label className="quick-entry-label" htmlFor="quick-entry-description">{locale === 'en' ? 'Describe your purchase' : 'Descreva a compra'}</label>
         <textarea

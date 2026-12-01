@@ -316,6 +316,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [quickEntryMode, setQuickEntryMode] = useState<QuickEntryMode>('home');
   const [quickEntrySuccess, setQuickEntrySuccess] = useState<string | null>(null);
   const [quickEntryBatch, setQuickEntryBatch] = useState<{ id: number; count: number; totalCents: number; source: 'invoice' | 'expense' } | null>(null);
+  const [invoiceWaveFullScreenId, setInvoiceWaveFullScreenId] = useState<number | null>(null);
   const [quickPrompt, setQuickPrompt] = useState<string | null>(null);
   const statementImportRef = useRef<StatementImportPanelHandle>(null);
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
@@ -329,12 +330,12 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [dismissedSyncNotice, setDismissedSyncNotice] = useState<string | null>(null);
   const syncBannerMessage = db.syncError ?? (db.syncNotice !== dismissedSyncNotice ? db.syncNotice : null);
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
-  const invoiceBatchId = quickEntryBatch?.source === 'invoice' ? quickEntryBatch.id : undefined;
+  const invoiceBatchId = invoiceWaveFullScreenId;
   useEffect(() => {
-    if (invoiceBatchId === undefined) return;
+    if (invoiceBatchId === null) return;
     const timer = window.setTimeout(() => {
-      setQuickEntryBatch((current) => current?.id === invoiceBatchId ? null : current);
-    }, 1250);
+      setInvoiceWaveFullScreenId((current) => current === invoiceBatchId ? null : current);
+    }, 1800);
     return () => window.clearTimeout(timer);
   }, [invoiceBatchId]);
   useEffect(() => watchAppUpdate(setUpdateVersion), []);
@@ -1237,8 +1238,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         mode={quickEntryMode}
         successMessage={quickEntrySuccess}
         savedBatch={quickEntryBatch}
+        invoiceWaveInFullScreen={quickEntryBatch?.source === 'invoice' && quickEntryBatch.id === invoiceWaveFullScreenId}
         onModeChange={(mode) => { setQuickEntryMode(mode); setQuickEntrySuccess(null); setQuickEntryBatch(null); }}
-        onClose={() => { setQuickEntryOpen(false); setQuickEntryMode('home'); setQuickPrompt(null); }}
+        onClose={() => { setQuickEntryOpen(false); setQuickEntryMode('home'); setQuickEntryBatch(null); setInvoiceWaveFullScreenId(null); setQuickPrompt(null); }}
         onAskAssistant={(description) => {
           setQuickPrompt(`Quero lançar esta compra: ${description}`);
           setQuickEntryMode('assistant');
@@ -1282,7 +1284,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               };
             }))}
             onLaunched={(summary) => {
-              setQuickEntryBatch({ id: Date.now(), count: summary.count, totalCents: summary.totalCents, source: summary.source });
+              const id = Date.now();
+              setQuickEntryBatch({ id, count: summary.count, totalCents: summary.totalCents, source: summary.source });
+              setInvoiceWaveFullScreenId(summary.source === 'invoice' ? id : null);
               setQuickEntryMode('home');
               setQuickEntrySuccess(summary.source === 'invoice'
                 ? null
@@ -1613,7 +1617,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
           <TransactionsView month={db.selectedMonth} onAdd={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }} />
         )}
       </div>
-      {quickEntryBatch?.source === 'invoice' && (
+      {quickEntryBatch?.source === 'invoice' && quickEntryBatch.id === invoiceWaveFullScreenId && (
         <SavedWave
           key={quickEntryBatch.id}
           fullScreen
