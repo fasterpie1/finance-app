@@ -166,6 +166,15 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const [retrySeconds, setRetrySeconds] = useState(0);
   const speechSupported = supportsSpeechInput();
   const [loading, setLoading] = useState(false);
+  // Borda de luz só quando a resposta passa de ~0,7 s, para não piscar em respostas rápidas.
+  const [beamOn, setBeamOn] = useState(false);
+  useEffect(() => {
+    if (!loading) { setBeamOn(false); return; }
+    const timer = setTimeout(() => setBeamOn(true), 700);
+    return () => clearTimeout(timer);
+  }, [loading]);
+  // Onda de confirmação depois de salvar um lançamento pelo lançamento rápido.
+  const [savedWave, setSavedWave] = useState<{ id: number; lines: string[] } | null>(null);
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showKeySetup, setShowKeySetup] = useState(() => readUserStorage(userId, STORAGE_KEY_GROQ_STATUS) !== 'true');
@@ -332,6 +341,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const applyPending = (confirmationText?: string) => {
     if (!pending) return;
     const result = pending.apply();
+    if (quickPurchase) setSavedWave({ id: Date.now(), lines: pending.summary.slice(0, 3) });
     quickPurchaseDraftRef.current = null;
     setPending(null);
     setMessages((prev) => [
@@ -342,6 +352,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   };
 
   const cancelPending = () => {
+    setSavedWave(null);
     quickPurchaseDraftRef.current = null;
     setPending(null);
     setMessages((prev) => [...prev, { role: 'assistant', content: t('assistantCancelled') }]);
@@ -367,6 +378,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
     setComposerError(null);
     // Uma mudança por vez: se o usuário escrever de novo, a confirmação anterior é descartada.
     setPending(null);
+    setSavedWave(null);
     const userMsg: Message = { role: 'user', content: msg, ...(image ? { photoName: image.name } : {}) };
     const visibleHistory = [...messages, userMsg].slice(-MAX_STORED_MESSAGES);
     const turnStart = quickPurchase
@@ -713,7 +725,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
                 {m.role === 'error' ? <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg> : <IconAI />}
               </div>
             )}
-            <div className={`theme-ai-message theme-ai-message-${m.role}`} style={{ maxWidth: '85%', background: m.role === 'user' ? '#1a2a4a' : m.role === 'error' ? '#1a1010' : '#141414', border: `1px solid ${m.role === 'user' ? '#1e3050' : m.role === 'error' ? '#2a1515' : '#1e1e1e'}`, borderRadius: m.role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px', padding: '9px 13px', fontSize: 13, color: m.role === 'error' ? '#ef4444' : '#c0c0c0', lineHeight: 1.6, whiteSpace: m.role === 'assistant' ? 'normal' : 'pre-wrap', wordBreak: 'break-word' }}>
+            <div className={`theme-ai-message theme-ai-message-${m.role}`} data-latest={i === messages.length - 1 ? '' : undefined} style={{ maxWidth: '85%', background: m.role === 'user' ? '#1a2a4a' : m.role === 'error' ? '#1a1010' : '#141414', border: `1px solid ${m.role === 'user' ? '#1e3050' : m.role === 'error' ? '#2a1515' : '#1e1e1e'}`, borderRadius: m.role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px', padding: '9px 13px', fontSize: 13, color: m.role === 'error' ? '#ef4444' : '#c0c0c0', lineHeight: 1.6, whiteSpace: m.role === 'assistant' ? 'normal' : 'pre-wrap', wordBreak: 'break-word' }}>
               {m.photoName && <div className="chat-media-note">{t('chatPhotoLabel', { name: m.photoName })}</div>}
               {m.role === 'assistant' ? <MarkdownLite text={m.content} /> : m.content}
             </div>
@@ -724,7 +736,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
             <div className="chat-avatar" style={{ width: 22, height: 22, borderRadius: 6, background: '#111520', border: '1px solid #1e2a3e', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#60a5fa' }}><IconAI /></div>
             <div className="chat-typing" role="status" style={{ background: '#141414', border: '1px solid #1e1e1e', borderRadius: '12px 12px 12px 4px', padding: '10px 14px' }}>
-              <div className="chat-media-note" style={{ marginBottom: 6 }}>{t('chatResponding')}</div>
+              <div className="chat-media-note chat-shimmer" style={{ marginBottom: 6 }}>{t('chatResponding')}</div>
               <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                 {[0, 1, 2].map((d) => (<div key={d} style={{ width: 5, height: 5, borderRadius: '50%', background: '#3b82f6', animation: `bounce 1.2s ${d * 0.2}s infinite ease-in-out` }} />))}
               </div>
@@ -745,6 +757,23 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
             <button type="button" onClick={cancelPending} style={{ flex: 1, background: 'transparent', border: '1px solid #22334a', borderRadius: 6, color: '#9a9a9a', cursor: 'pointer', padding: '10px', fontSize: 13, fontWeight: 600, minHeight: 40 }}>{t('assistantCancel')}</button>
             <button type="button" onClick={() => applyPending()} style={{ flex: 1, background: '#3b82f6', border: 'none', borderRadius: 6, color: '#fff', cursor: 'pointer', padding: '10px', fontSize: 13, fontWeight: 600, minHeight: 40 }}>{t('assistantApply')}</button>
           </div>
+        </div>
+      )}
+
+      {savedWave && !pending && (
+        <div key={savedWave.id} className="chat-saved-wave" role="status">
+          <div className="chat-saved-wave-body">
+            <svg className="chat-saved-wave-check" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+              <circle cx="20" cy="20" r="18" fill="rgba(16,185,129,.14)" stroke="#34d399" strokeWidth="1.6" />
+              <path d="M12.5 20.5 L18 26 L28 15" fill="none" stroke="#34d399" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
+            </svg>
+            <div style={{ minWidth: 0 }}>
+              <div className="chat-saved-wave-title">{locale === 'en' ? 'Transaction saved' : 'Lançamento salvo'}</div>
+              <ul className="chat-saved-wave-lines">{savedWave.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+            </div>
+          </div>
+          <span className="chat-saved-wave-ring" aria-hidden="true" />
+          <span className="chat-saved-wave-ring is-echo" aria-hidden="true" />
         </div>
       )}
 
@@ -773,7 +802,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
             <button className="chat-media-button" type="button" onClick={cancelDictation}>{t('chatCancelDictation')}</button>
           </div>
         )}
-        <div className="chat-input-box">
+        <div className={`chat-input-box${beamOn ? ' is-thinking' : ''}`}>
           <textarea className="chat-text-input" aria-label={t('askAboutExpenses')} placeholder={t('askAboutExpenses')} value={input} readOnly={dictating} onChange={(e) => setInput(e.target.value)} onKeyDown={onKeyDown} rows={input ? 2 : 1} />
           <div className="chat-composer-actions">
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void selectPhoto(event); }} hidden />

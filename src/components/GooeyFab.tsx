@@ -1,0 +1,101 @@
+import { useEffect, type ReactNode } from 'react';
+import { Liquid } from 'liquid-gooey';
+
+export interface GooeyFabAction {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  onSelect: () => void;
+}
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  actions: GooeyFabAction[];
+  theme: 'dark' | 'light';
+  label: string;
+  closeLabel: string;
+}
+
+// Posições das ações em leque acima do botão (px, relativas ao centro do "+").
+const SPREAD = [
+  { x: -78, y: -70 },
+  { x: 0, y: -108 },
+  { x: 78, y: -70 },
+];
+
+const GROUP_W = 220;
+const GROUP_H = 180;
+const FAB = 52;
+const ACTION = 46;
+
+/**
+ * Botão "+" líquido: ao abrir, as ações saem dele como gotas e se separam; ao fechar, voltam e se fundem.
+ * A superfície líquida é desenhada pela liquid-gooey (filtro SVG que funciona no Safari); ícones e textos
+ * ficam fora do filtro e continuam nítidos.
+ */
+export function GooeyFab({ open, onOpenChange, actions, theme, label, closeLabel }: Props) {
+  const fill = theme === 'light' ? '#151515' : '#f0f0f0';
+  const ink = theme === 'light' ? '#ffffff' : '#0a0a0a';
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onOpenChange(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onOpenChange]);
+
+  const centerLeft = GROUP_W / 2;
+  const centerTop = GROUP_H - FAB / 2 - 6;
+
+  return (
+    <div className={`gooey-fab${open ? ' is-open' : ''}`} style={{ position: 'relative', flex: `0 0 ${FAB}px`, width: FAB, height: FAB }}>
+      <Liquid
+        fill={fill}
+        blur={8}
+        contrast={20}
+        shadow="0 5px 18px rgba(0,0,0,.24)"
+        style={{ position: 'absolute', width: GROUP_W, height: GROUP_H, left: FAB / 2 - centerLeft, top: FAB / 2 - centerTop, pointerEvents: 'none' }}
+      >
+        {actions.slice(0, SPREAD.length).map((action, index) => (
+          <Liquid.Item
+            key={action.id}
+            style={{ position: 'absolute', left: centerLeft - ACTION / 2, top: centerTop - ACTION / 2 }}
+            x={open ? SPREAD[index].x : 0}
+            y={open ? SPREAD[index].y : 0}
+            transition="bouncy"
+            delay={open ? index * 45 : (SPREAD.length - 1 - index) * 30}
+          >
+            <button
+              type="button"
+              className="gooey-fab-action"
+              aria-label={action.label}
+              aria-hidden={!open}
+              tabIndex={open ? 0 : -1}
+              onClick={() => { onOpenChange(false); action.onSelect(); }}
+              style={{ width: ACTION, height: ACTION, color: ink, pointerEvents: open ? 'auto' : 'none' }}
+            >
+              <span className="gooey-fab-icon" aria-hidden="true">{action.icon}</span>
+              <span className="gooey-fab-label" aria-hidden="true">{action.label}</span>
+            </button>
+          </Liquid.Item>
+        ))}
+        <Liquid.Item style={{ position: 'absolute', left: centerLeft - FAB / 2, top: centerTop - FAB / 2 }}>
+          <button
+            type="button"
+            className="gooey-fab-core"
+            aria-expanded={open}
+            aria-label={open ? closeLabel : label}
+            title={open ? closeLabel : label}
+            onClick={() => onOpenChange(!open)}
+            style={{ width: FAB, height: FAB, color: ink, pointerEvents: 'auto' }}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        </Liquid.Item>
+      </Liquid>
+    </div>
+  );
+}

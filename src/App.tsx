@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback, useRef, useLayoutEffect, useId } from 'react';
 import { useDashboard } from './store/useDashboard';
 import { AppOpeningAnimation } from './components/AppOpeningAnimation';
+import { GooeyFab } from './components/GooeyFab';
+import { LiquidNavIndicator } from './components/LiquidNavIndicator';
+import { RollingNumber } from './components/RollingNumber';
 import { SummaryCard } from './components/SummaryCard';
 import { MonthlyLimitHero } from './components/MonthlyLimitHero';
 import { CategoryBudgetLimits } from './components/CategoryBudgetLimits';
@@ -39,6 +42,14 @@ import { getAppUpdate, watchAppUpdate } from './services/appVersion';
 import { PreferencesProvider, usePreferences, type AppLocale, type DisplayCurrency } from './i18n';
 
 type Tab = 'dashboard' | 'cartao' | 'transactions' | 'chat';
+
+const GOAL_SPARKS = [
+  { x: '12%', y: '18%', dx: -14, dy: -18 },
+  { x: '80%', y: '14%', dx: 16, dy: -16 },
+  { x: '88%', y: '70%', dx: 18, dy: 10 },
+  { x: '8%', y: '74%', dx: -16, dy: 12 },
+  { x: '50%', y: '6%', dx: 0, dy: -20 },
+];
 type AddSection = 'fixed' | 'variable' | null;
 
 const SECTIONS_KEY = 'financa_sections_v1';
@@ -163,11 +174,6 @@ const IconTransactions = () => (
     <path d="M5 4h14v16H5z" /><path d="M8 8h8M8 12h8M8 16h5" />
   </svg>
 );
-const IconAdd = () => (
-  <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-);
 const IconCard = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <rect x="1" y="4" width="22" height="16" rx="2" /><line x1="1" y1="10" x2="23" y2="10" />
@@ -286,6 +292,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [tab, setTab] = useState<Tab>('dashboard');
   const [addSection, setAddSection] = useState<AddSection>(null);
   const [quickEntryOpen, setQuickEntryOpen] = useState(false);
+  const [fabOpen, setFabOpen] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
   const [quickEntryMode, setQuickEntryMode] = useState<QuickEntryMode>('home');
   const [quickEntrySuccess, setQuickEntrySuccess] = useState<string | null>(null);
   const [quickPrompt, setQuickPrompt] = useState<string | null>(null);
@@ -565,6 +573,14 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
     .filter((month) => month.year < db.selectedMonth.year || (month.year === db.selectedMonth.year && getMonthIndex(month.name) <= getMonthIndex(db.selectedMonth.name)))
     .reduce((total, month) => total + (month.savedAmount ?? 0), 0);
   const monthlySavingsPct = savingsGoal > 0 ? Math.min(Math.round((savedAmount / savingsGoal) * 100), 100) : 0;
+  // Meta atingida: o card do valor guardado vira metal; os brilhos aparecem só no momento em que a meta é batida.
+  const goalReached = savingsGoal > 0 && savedAmount >= savingsGoal && !hideValues;
+  const previousGoalReached = useRef(goalReached);
+  const [goalSparkKey, setGoalSparkKey] = useState(0);
+  useEffect(() => {
+    if (goalReached && !previousGoalReached.current) setGoalSparkKey((key) => key + 1);
+    previousGoalReached.current = goalReached;
+  }, [goalReached]);
 
   // A assistente lê exatamente os números das telas: o universo dela só recebe o que a store e as
   // funções de cartão já calculam, porque uma soma refeita aqui brigaria com o que ele vê na tela.
@@ -814,9 +830,15 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                     <div style={{ fontSize: 10, color: '#8b8b8b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{savingsGoalIsManual ? t('fixedMonthlyGoal') : t('expectedLeft')}</div>
                     <div className="privacy-mask theme-goal-metric-value" style={{ fontSize: 18, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : '#d4d4d4', marginTop: 4 }}>{hideValues ? masked : formatCurrency(savingsGoal)}</div>
                   </div>
-                  <div className="theme-goal-card" style={{ background: '#0e0e0e', borderRadius: 8, padding: '10px 12px', minWidth: 0 }}>
+                  <div className={`theme-goal-card${goalReached ? ' goal-metal' : ''}`} style={{ background: '#0e0e0e', borderRadius: 8, padding: '10px 12px', minWidth: 0 }}>
+                    {goalReached && <span className="goal-metal-glint" aria-hidden="true" />}
+                    {goalSparkKey > 0 && goalReached && GOAL_SPARKS.map((spark, index) => (
+                      <svg key={`${goalSparkKey}-${index}`} className="goal-metal-spark" viewBox="0 0 8 8" aria-hidden="true" style={{ left: spark.x, top: spark.y, animationDelay: `${index * 60}ms`, '--dx': `${spark.dx}px`, '--dy': `${spark.dy}px` } as React.CSSProperties}>
+                        <path d="M4 0 L5 3 L8 4 L5 5 L4 8 L3 5 L0 4 L3 3 Z" fill="currentColor" />
+                      </svg>
+                    ))}
                     <div style={{ fontSize: 10, color: '#8b8b8b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t('savedThisMonth')}</div>
-                    <div className={`privacy-mask theme-goal-metric-value ${savedAmount >= savingsGoal ? 'theme-value-green' : 'theme-value-yellow'}`} style={{ fontSize: 18, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : savedAmount >= savingsGoal ? '#10b981' : '#f59e0b', marginTop: 4 }}>{hideValues ? masked : formatCurrency(savedAmount)}</div>
+                    <div className={`privacy-mask theme-goal-metric-value goal-metal-value ${savedAmount >= savingsGoal ? 'theme-value-green' : 'theme-value-yellow'}`} style={{ fontSize: 18, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : savedAmount >= savingsGoal ? '#10b981' : '#f59e0b', marginTop: 4 }}>{hideValues ? masked : <RollingNumber value={formatCurrency(savedAmount)} />}</div>
                   </div>
                   <div className="theme-goal-card" style={{ background: '#0e0e0e', borderRadius: 8, padding: '10px 12px', minWidth: 0 }}>
                     <div style={{ fontSize: 10, color: '#8b8b8b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{t('accumulated')}</div>
@@ -1109,22 +1131,51 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         </div>
       )}
 
+      {fabOpen && !keyboardOpen && (
+        <button type="button" className="gooey-fab-backdrop" aria-label={locale === 'en' ? 'Close menu' : 'Fechar menu'} onClick={() => setFabOpen(false)} />
+      )}
+
       {/* ─── Bottom Nav ─── */}
       <nav className="app-nav" aria-label={locale === 'en' ? 'Main navigation' : 'Navegação principal'} style={{
         position: 'fixed', bottom: 0, left: 0, right: 0, height: 68,
         background: '#0e0e0e', borderTop: '1px solid #151515',
         display: keyboardOpen ? 'none' : 'flex', alignItems: 'center', justifyContent: 'space-around',
         zIndex: 100, paddingBottom: 'env(safe-area-inset-bottom, 0px)',
-      }}>
+      }} ref={navRef}>
+        <LiquidNavIndicator navRef={navRef} activeKey={tab} theme={theme} />
         <button type="button" onClick={() => { setTab('dashboard'); setEditMode(false); }} className={tab === 'dashboard' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'dashboard' ? '#e0e0e0' : '#555' }}>
           <IconDashboard /><span style={{ fontSize: 9, fontWeight: tab === 'dashboard' ? 600 : 400, color: tab === 'dashboard' ? '#c0c0c0' : '#8b8b8b', letterSpacing: '0.02em', textTransform: 'uppercase' }}>{t('dashboard')}</span>
         </button>
         <button type="button" onClick={() => { setTab('cartao'); setEditMode(false); }} className={tab === 'cartao' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'cartao' ? '#e0e0e0' : '#555' }}>
           <IconCard /><span style={{ fontSize: 9, fontWeight: tab === 'cartao' ? 600 : 400, color: tab === 'cartao' ? '#c0c0c0' : '#8b8b8b', letterSpacing: '0.02em', textTransform: 'uppercase' }}>{t('card')}</span>
         </button>
-        <button type="button" className="app-nav-add" onClick={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickPrompt(null); setQuickEntryOpen(true); }} aria-label={locale === 'en' ? 'New transaction' : 'Novo lançamento'} title={locale === 'en' ? 'New transaction' : 'Novo lançamento'}>
-          <IconAdd />
-        </button>
+        <GooeyFab
+          open={fabOpen}
+          onOpenChange={setFabOpen}
+          theme={theme}
+          label={locale === 'en' ? 'New transaction' : 'Novo lançamento'}
+          closeLabel={locale === 'en' ? 'Close menu' : 'Fechar menu'}
+          actions={[
+            {
+              id: 'purchase',
+              label: locale === 'en' ? 'Purchase' : 'Compra',
+              icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h15l-1.5 9h-12z" /><path d="M6 6 5 3H2" /><circle cx="9" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></svg>,
+              onSelect: () => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickPrompt(null); setQuickEntryOpen(true); },
+            },
+            {
+              id: 'invoice',
+              label: locale === 'en' ? 'Statement' : 'Fatura',
+              icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z" /><path d="M10 8h4M10 12h4" /></svg>,
+              onSelect: () => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickPrompt(null); setQuickEntryOpen(true); },
+            },
+            {
+              id: 'assistant',
+              label: locale === 'en' ? 'AI' : 'IA',
+              icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg>,
+              onSelect: () => { setTab('chat'); setEditMode(false); },
+            },
+          ]}
+        />
         <button type="button" onClick={() => { setTab('transactions'); setEditMode(false); }} className={tab === 'transactions' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'transactions' ? '#e0e0e0' : '#555' }}>
           <IconTransactions /><span style={{ fontSize: 9, fontWeight: tab === 'transactions' ? 600 : 400, color: tab === 'transactions' ? '#c0c0c0' : '#8b8b8b', letterSpacing: '0.02em', textTransform: 'uppercase' }}>{locale === 'en' ? 'Activity' : 'Extrato'}</span>
         </button>

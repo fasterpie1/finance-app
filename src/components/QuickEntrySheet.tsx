@@ -102,7 +102,7 @@ export function QuickEntrySheet({
           </div>
         </div>
         <p className="quick-entry-description">{text.description}</p>
-        {successMessage && <p className="quick-entry-success" role="status">{successMessage}</p>}
+        {successMessage && <p key={successMessage} className="quick-entry-success is-wave" role="status">{successMessage}</p>}
         <label className="quick-entry-label" htmlFor="quick-entry-description">{locale === 'en' ? 'Describe your purchase' : 'Descreva a compra'}</label>
         <textarea
           ref={inputRef}

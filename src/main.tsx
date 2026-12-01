@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import './styles/ios-top-blur.css'
+import './styles/motion.css'
 import App from './App.tsx'
 import { nudgeIosTopBlur } from './services/iosTopBlur'
 
