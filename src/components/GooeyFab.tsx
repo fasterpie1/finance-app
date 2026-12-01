@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode, type RefObject } from 'react';
 import { Liquid } from 'liquid-gooey';
 
 export interface GooeyFabAction {
@@ -11,6 +11,7 @@ export interface GooeyFabAction {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
   actions: GooeyFabAction[];
   theme: 'dark' | 'light';
   label: string;
@@ -34,16 +35,21 @@ const ACTION = 46;
  * A superfície líquida é desenhada pela liquid-gooey (filtro SVG que funciona no Safari); ícones e textos
  * ficam fora do filtro e continuam nítidos.
  */
-export function GooeyFab({ open, onOpenChange, actions, theme, label, closeLabel }: Props) {
+export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label, closeLabel }: Props) {
   const fill = theme === 'light' ? '#151515' : '#f0f0f0';
   const ink = theme === 'light' ? '#ffffff' : '#0a0a0a';
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onOpenChange(false); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      triggerRef.current?.focus();
+      onOpenChange(false);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onOpenChange]);
+  }, [open, onOpenChange, triggerRef]);
 
   const centerLeft = GROUP_W / 2;
   const centerTop = GROUP_H - FAB / 2 - 6;
@@ -72,7 +78,11 @@ export function GooeyFab({ open, onOpenChange, actions, theme, label, closeLabel
               aria-label={action.label}
               aria-hidden={!open}
               tabIndex={open ? 0 : -1}
-              onClick={() => { onOpenChange(false); action.onSelect(); }}
+              onClick={() => {
+                triggerRef.current?.focus();
+                onOpenChange(false);
+                action.onSelect();
+              }}
               style={{ width: ACTION, height: ACTION, color: ink, pointerEvents: open ? 'auto' : 'none' }}
             >
               <span className="gooey-fab-icon" aria-hidden="true">{action.icon}</span>
@@ -84,6 +94,7 @@ export function GooeyFab({ open, onOpenChange, actions, theme, label, closeLabel
           <button
             type="button"
             className="gooey-fab-core"
+            ref={triggerRef}
             aria-expanded={open}
             aria-label={open ? closeLabel : label}
             title={open ? closeLabel : label}

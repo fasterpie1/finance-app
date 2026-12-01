@@ -293,6 +293,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [addSection, setAddSection] = useState<AddSection>(null);
   const [quickEntryOpen, setQuickEntryOpen] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
+  const fabTriggerRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const [quickEntryMode, setQuickEntryMode] = useState<QuickEntryMode>('home');
   const [quickEntrySuccess, setQuickEntrySuccess] = useState<string | null>(null);
@@ -1132,7 +1133,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
       )}
 
       {fabOpen && !keyboardOpen && (
-        <button type="button" className="gooey-fab-backdrop" aria-label={locale === 'en' ? 'Close menu' : 'Fechar menu'} onClick={() => setFabOpen(false)} />
+        <button type="button" className="gooey-fab-backdrop" aria-label={locale === 'en' ? 'Close menu' : 'Fechar menu'} onClick={() => { fabTriggerRef.current?.focus(); setFabOpen(false); }} />
       )}
 
       {/* ─── Bottom Nav ─── */}
@@ -1152,6 +1153,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         <GooeyFab
           open={fabOpen}
           onOpenChange={setFabOpen}
+          triggerRef={fabTriggerRef}
           theme={theme}
           label={locale === 'en' ? 'New transaction' : 'Novo lançamento'}
           closeLabel={locale === 'en' ? 'Close menu' : 'Fechar menu'}
