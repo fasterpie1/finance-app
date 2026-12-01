@@ -18,6 +18,7 @@ import {
 } from '../services/assistantContext';
 import { type BudgetMonth } from '../types';
 import { type AssistantCommand, type AssistantOutcome } from '../services/assistantCommands';
+import { getMissingQuickPurchaseField, parseQuickPurchaseDetails, parseQuickPurchaseReply, quickPurchaseQuestion } from '../services/quickPurchase';
 
 interface Message {
   role: 'user' | 'assistant' | 'error';
@@ -52,53 +53,6 @@ const STORAGE_KEY_GROQ_STATUS = 'groq_configured';
 const MAX_STORED_MESSAGES = 50;
 
 const SUGGESTION_KEYS = ['suggestion1', 'suggestion2', 'suggestion3', 'suggestion4', 'suggestion5', 'suggestion6'];
-
-function normalizeQuickPurchaseText(value: string): string {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
-}
-
-function parseQuickPurchaseDetails(description: string, categoryNames: string[]): Partial<AssistantCommand> {
-  let value = description
-    .replace(/^\s*(?:(?:quero\s+)?lan[cç]ar\s+(?:(?:esta|essa|uma)\s+)?compra\s*:?\s*)/i, '')
-    .replace(/\b(?:no\s+)?valor\s+de\s*(?:r\$\s*)?\d[\d.,]*(?:\s*reais?)?/gi, ' ')
-    .replace(/r\$\s*\d[\d.,]*(?:\s*reais?)?/gi, ' ')
-    .replace(/\b\d+(?:[.,]\d{1,2})?\s*reais?\b/gi, ' ')
-    .replace(/\b(?:no|na|em|via|por)\s+(?:cart[aã]o\s+)?(?:d[eé]bito|cr[eé]dito|pix)\b/gi, ' ')
-    .replace(/\b(?:hoje|ontem)\b/gi, ' ');
-  for (const category of categoryNames) {
-    const escaped = category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    value = value.replace(new RegExp(`(?:,\\s*|\\b(?:categoria|em)\\s+)${escaped}\\s*$`, 'i'), '');
-  }
-  value = value.replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '').replace(/\s+/g, ' ');
-  const establishment = value.match(/\b(?:no|na|em)\s+(.+)$/i)?.[1];
-  const name = establishment?.replace(/^(?:de|do|da|um|uma)\s+/i, '').trim();
-  const details: Partial<AssistantCommand> = {};
-  if (name) details.name = `${name[0].toLocaleUpperCase('pt-BR')}${name.slice(1)}`;
-
-  const amountText = description.match(/\bvalor\s+(?:de\s*)?r\$\s*([\d.,]+)/i)?.[1]
-    ?? description.match(/r\$\s*([\d.,]+)/i)?.[1]
-    ?? description.match(/\b([\d.,]+)\s*reais?\b/i)?.[1];
-  if (amountText) {
-    const normalizedAmount = amountText.includes(',')
-      ? amountText.replace(/\./g, '').replace(',', '.')
-      : amountText;
-    const amount = Number(normalizedAmount);
-    if (Number.isFinite(amount) && amount > 0) details.amount = amount;
-  }
-
-  const normalizedDescription = normalizeQuickPurchaseText(description);
-  const category = [...categoryNames]
-    .sort((left, right) => right.length - left.length)
-    .find((candidate) => {
-      const normalizedCategory = normalizeQuickPurchaseText(candidate);
-      return new RegExp(`(^|[^a-z0-9])${normalizedCategory.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(normalizedDescription);
-    });
-  if (category) details.category = category;
-
-  if (/\b(debito|pix)\b/i.test(normalizedDescription)) details.paymentMethod = 'debito_pix';
-  else if (/\b(credito)\b/i.test(normalizedDescription)) details.paymentMethod = 'credito';
-  return details;
-}
 
 function loadChat(userId: string | null): Message[] {
   try { const raw = readUserStorage(userId, STORAGE_KEY_CHAT); if (raw) return JSON.parse(raw) as Message[]; } catch { /* ignore */ }
@@ -193,11 +147,13 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const wasActiveRef = useRef(isActive);
   const quickPurchaseStartRef = useRef<number | null>(null);
   const quickPurchaseDraftRef = useRef<AssistantCommand | null>(null);
+  const quickPurchaseMissingRef = useRef<ReturnType<typeof getMissingQuickPurchaseField>>(null);
   const quickPromptSeenRef = useRef<string | null>(null);
   if (quickPurchase && quickPrompt && quickPromptSeenRef.current !== quickPrompt) {
     quickPromptSeenRef.current = quickPrompt;
     quickPurchaseStartRef.current = messages.length;
     quickPurchaseDraftRef.current = null;
+    quickPurchaseMissingRef.current = null;
   }
 
   useEffect(() => {
@@ -268,7 +224,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
 
   const saveKey = async () => { const k = apiKeyInput.trim(); if (!k.startsWith('gsk_')) return; setKeyLoading(true); try { await saveGroqKey(k); writeUserStorage(userId, STORAGE_KEY_GROQ_STATUS, 'true'); setShowKeySetup(false); setApiKeyInput(''); } catch (err) { setMessages((prev) => [...prev, { role: 'error', content: err instanceof Error ? err.message : t('googleErrorDescription') }]); } finally { setKeyLoading(false); } };
   const removeKey = async () => { setKeyLoading(true); try { await deleteGroqKey(); removeUserStorage(userId, STORAGE_KEY_GROQ_STATUS); setShowKeySetup(true); } catch (err) { setMessages((prev) => [...prev, { role: 'error', content: err instanceof Error ? err.message : t('googleErrorDescription') }]); } finally { setKeyLoading(false); } };
-  const clearChat = () => { requestRef.current += 1; inFlightRef.current = false; setLoading(false); setPending(null); quickPurchaseDraftRef.current = null; setMessages([]); removeUserStorage(userId, STORAGE_KEY_CHAT); };
+  const clearChat = () => { requestRef.current += 1; inFlightRef.current = false; setLoading(false); setPending(null); quickPurchaseDraftRef.current = null; quickPurchaseMissingRef.current = null; setMessages([]); removeUserStorage(userId, STORAGE_KEY_CHAT); };
 
   const removePhoto = () => {
     imageRequestRef.current += 1;
@@ -350,6 +306,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
     }
     pendingAmountRef.current = null;
     quickPurchaseDraftRef.current = null;
+    quickPurchaseMissingRef.current = null;
     setPending(null);
     setMessages((prev) => [
       ...prev,
@@ -361,6 +318,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const cancelPending = () => {
     setSavedWave(null);
     quickPurchaseDraftRef.current = null;
+    quickPurchaseMissingRef.current = null;
     setPending(null);
     setMessages((prev) => [...prev, { role: 'assistant', content: t('assistantCancelled') }]);
   };
@@ -373,6 +331,41 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
     if (quickPurchase && pending && /^(?:sim|confirmar|confirmo|pode lançar|pode lancar|pode salvar|pode salvar a compra|salvar|lançar|lancar|ok|pode)$/i.test(msg.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) {
       setInput('');
       applyPending(msg);
+      return;
+    }
+    if (quickPurchase && quickPurchaseDraftRef.current && quickPurchaseMissingRef.current) {
+      const userMsg: Message = { role: 'user', content: msg };
+      const history = [...messages, userMsg].slice(-MAX_STORED_MESSAGES);
+      const draft = quickPurchaseDraftRef.current;
+      const answer = parseQuickPurchaseReply(msg, quickPurchaseMissingRef.current, universe.categoryNames);
+      const command: AssistantCommand = { ...draft, ...answer, action: 'add_purchase' };
+      const missing = getMissingQuickPurchaseField(command, universe.cards.length);
+      setInput('');
+      setAttachment(null);
+      setComposerError(null);
+      setPending(null);
+      setSavedWave(null);
+
+      if (missing) {
+        quickPurchaseDraftRef.current = command;
+        quickPurchaseMissingRef.current = missing;
+        setMessages([...history, { role: 'assistant' as const, content: quickPurchaseQuestion(missing, universe.categoryNames, locale) }].slice(-MAX_STORED_MESSAGES));
+        return;
+      }
+
+      const outcome = onCommand ? onCommand(command) : { kind: 'answer' as const, text: command.response ?? 'Não entendi esse pedido.' };
+      if (outcome.kind === 'answer') {
+        quickPurchaseDraftRef.current = command;
+        quickPurchaseMissingRef.current = null;
+        setMessages([...history, { role: 'assistant' as const, content: outcome.text }].slice(-MAX_STORED_MESSAGES));
+        return;
+      }
+
+      quickPurchaseDraftRef.current = null;
+      quickPurchaseMissingRef.current = null;
+      pendingAmountRef.current = typeof command.amount === 'number' ? command.amount : null;
+      setPending({ summary: outcome.summary, apply: outcome.apply });
+      setMessages([...history, { role: 'assistant' as const, content: command.response ?? outcome.summary[0] ?? '' }].slice(-MAX_STORED_MESSAGES));
       return;
     }
     const requestIntents = quickPurchase ? ['action'] : classifyAssistantIntents(msg, universe, Boolean(image));
@@ -515,20 +508,15 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
         const explicit = parseQuickPurchaseDetails(msg, universe.categoryNames);
         const merged: AssistantCommand = { ...draft, ...modelPurchase, ...explicit, action: 'add_purchase' };
         if (!merged.name?.trim() && draft) merged.name = msg;
-        const missing = !merged.name?.trim() ? 'name'
-          : !(typeof merged.amount === 'number' && merged.amount > 0) ? 'amount'
-          : !merged.category?.trim() ? 'category'
-          : !merged.paymentMethod?.trim() ? 'paymentMethod' : null;
-        if (!missing) {
+        const missing = getMissingQuickPurchaseField(merged, universe.cards.length);
+        if (missing === null) {
           command = { ...merged, response: 'Compra preparada para você conferir.' };
         } else {
           command = merged;
-          command.response = missing === 'name' ? 'Qual é o nome do estabelecimento?'
-            : missing === 'amount' ? 'Qual foi o valor da compra?'
-            : missing === 'category' ? `Qual categoria devo usar? ${universe.categoryNames.join(', ')}.`
-            : 'A compra foi no crédito ou no débito/Pix?';
+          command.response = quickPurchaseQuestion(missing, universe.categoryNames, locale);
         }
         rawContent = JSON.stringify(command);
+        quickPurchaseMissingRef.current = missing;
       }
       if (quickPurchase && command.action === 'add_purchase') quickPurchaseDraftRef.current = command;
       if (command?.action === 'get_month_detail') {
@@ -576,12 +564,10 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
       }
       // Alteração no aplicativo: nada muda antes de o usuário tocar em Aplicar.
       if (quickPurchase && command.action === 'add_purchase') {
-        const missing = !command.name?.trim() ? 'name'
-          : !(typeof command.amount === 'number' && command.amount > 0) ? 'amount'
-          : !command.category?.trim() ? 'category'
-          : !command.paymentMethod?.trim() ? 'paymentMethod' : null;
+        const missing = getMissingQuickPurchaseField(command, universe.cards.length);
         if (missing) {
           quickPurchaseDraftRef.current = command;
+          quickPurchaseMissingRef.current = missing;
           setMessages((prev) => [...prev, { role: 'assistant', content: command.response ?? 'Falta uma informação para preparar a compra.' }]);
           return;
         }
@@ -591,7 +577,10 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
         setMessages((prev) => [...prev, { role: 'assistant', content: outcome.text }]);
         return;
       }
-      if (quickPurchase) quickPurchaseDraftRef.current = null;
+      if (quickPurchase) {
+        quickPurchaseDraftRef.current = null;
+        quickPurchaseMissingRef.current = null;
+      }
       pendingAmountRef.current = quickPurchase && command.action === 'add_purchase' && typeof command.amount === 'number' ? command.amount : null;
       setPending({ summary: outcome.summary, apply: outcome.apply });
       setMessages((prev) => [...prev, { role: 'assistant', content: command.response ?? outcome.summary[0] ?? '' }]);

@@ -10,7 +10,7 @@ interface Props {
   mode: QuickEntryMode;
   successMessage?: string | null;
   /** Lote recém-lançado pela importação: mostra a onda com a quantidade e o total. */
-  savedBatch?: { id: number; count: number; totalCents: number } | null;
+  savedBatch?: { id: number; count: number; totalCents: number; source: 'invoice' | 'expense' } | null;
   assistantContent?: ReactNode;
   invoiceContent?: ReactNode;
   onClose: () => void;
@@ -106,7 +106,7 @@ export function QuickEntrySheet({
           </div>
         </div>
         <p className="quick-entry-description">{text.description}</p>
-        {savedBatch ? (
+        {savedBatch?.source === 'invoice' ? null : savedBatch ? (
           <SavedWave
             key={savedBatch.id}
             title={locale === 'en'

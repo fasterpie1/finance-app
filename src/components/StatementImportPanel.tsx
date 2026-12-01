@@ -1,4 +1,4 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { getMonthIndex, type CategoryId } from '../types';
 import { type CreditCardInvoice, type CreditCardTransaction, type ExpenseOwner } from '../types';
 import { describeDuplicateMatch, getTransactionDay, isValidThirdPartyNames, setTransactionDay, splitAmountEqually } from '../services/cardTransactions';
@@ -38,7 +38,7 @@ interface Props {
   onImportExpenses: (expenses: ImportedExpense[]) => void;
   /** Chamado quando o usuário lança o que revisou; a tela do cartão volta para a fatura. */
   /** Chamado depois de lançar: quantos itens entraram e a soma deles (estornos descontam, pagamentos de fatura ficam fora). */
-  onLaunched?: (summary: { count: number; totalCents: number }) => void;
+  onLaunched?: (summary: { count: number; totalCents: number; source: 'invoice' | 'expense' }) => void;
   userId: string | null;
   month: string;
   year: number;
@@ -90,6 +90,14 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
   const displayedTotal = !isExpenseMode && statementTotalCents != null ? statementTotalCents / 100 : selectedTotal;
   /** Linhas que batem com algo já lançado e ainda não foram reconhecidas como outra compra. */
   const pendingDuplicates = items.filter((i) => i.duplicateMatch && !i.duplicateConfirmed).length;
+
+  const attachReviewRef = useCallback((review: HTMLDivElement | null) => {
+    if (!review || loading || previewKind !== 'image' || items.length === 0) return;
+    const sheet = review?.closest('.quick-entry-sheet');
+    if (!(sheet instanceof HTMLElement)) return;
+    const top = review.getBoundingClientRect().top - sheet.getBoundingClientRect().top + sheet.scrollTop - 16;
+    sheet.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, [items.length, loading, previewKind]);
 
   useImperativeHandle(ref, () => ({
     openFilePicker: () => {
@@ -198,7 +206,7 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
           : undefined,
       })));
       clearReview();
-      onLaunched?.(launchedSummary);
+      onLaunched?.({ ...launchedSummary, source: 'expense' });
       return;
     }
     const invoiceId = makeId();
@@ -238,7 +246,7 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       chosen.filter((item) => item.duplicateConfirmed).map((item) => item.id),
     );
     clearReview();
-    onLaunched?.(launchedSummary);
+    onLaunched?.({ ...launchedSummary, source: 'invoice' });
   };
 
   // Revoga a URL de preview ao trocar de arquivo ou desmontar, evitando vazamento.
@@ -366,7 +374,7 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
 
           {items.length > 0 && (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div ref={attachReviewRef} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, scrollMarginTop: 16 }}>
                 <span style={{ fontSize: 11, fontWeight: 600, color: '#4ade80', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                   {items.length} {items.length !== 1 ? t('purchasesFound') : t('purchaseFound')}
                 </span>

@@ -8,6 +8,7 @@ import { SummaryCard } from './components/SummaryCard';
 import { MonthlyLimitHero } from './components/MonthlyLimitHero';
 import { CategoryBudgetLimits } from './components/CategoryBudgetLimits';
 import { QuickEntrySheet, type QuickEntryMode } from './components/QuickEntrySheet';
+import { SavedWave } from './components/SavedWave';
 import { TransactionsView } from './components/TransactionsView';
 import { BillRow } from './components/BillRow';
 import { InlineAddRow } from './components/InlineAddRow';
@@ -314,7 +315,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const navRef = useRef<HTMLElement>(null);
   const [quickEntryMode, setQuickEntryMode] = useState<QuickEntryMode>('home');
   const [quickEntrySuccess, setQuickEntrySuccess] = useState<string | null>(null);
-  const [quickEntryBatch, setQuickEntryBatch] = useState<{ id: number; count: number; totalCents: number } | null>(null);
+  const [quickEntryBatch, setQuickEntryBatch] = useState<{ id: number; count: number; totalCents: number; source: 'invoice' | 'expense' } | null>(null);
   const [quickPrompt, setQuickPrompt] = useState<string | null>(null);
   const statementImportRef = useRef<StatementImportPanelHandle>(null);
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
@@ -328,6 +329,14 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [dismissedSyncNotice, setDismissedSyncNotice] = useState<string | null>(null);
   const syncBannerMessage = db.syncError ?? (db.syncNotice !== dismissedSyncNotice ? db.syncNotice : null);
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+  const invoiceBatchId = quickEntryBatch?.source === 'invoice' ? quickEntryBatch.id : undefined;
+  useEffect(() => {
+    if (invoiceBatchId === undefined) return;
+    const timer = window.setTimeout(() => {
+      setQuickEntryBatch((current) => current?.id === invoiceBatchId ? null : current);
+    }, 1250);
+    return () => window.clearTimeout(timer);
+  }, [invoiceBatchId]);
   useEffect(() => watchAppUpdate(setUpdateVersion), []);
   useEffect(() => {
     if (!db.syncNotice || db.syncError) return;
@@ -1273,9 +1282,11 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               };
             }))}
             onLaunched={(summary) => {
-              setQuickEntryBatch({ id: Date.now(), count: summary.count, totalCents: summary.totalCents });
+              setQuickEntryBatch({ id: Date.now(), count: summary.count, totalCents: summary.totalCents, source: summary.source });
               setQuickEntryMode('home');
-              setQuickEntrySuccess(locale === 'en' ? 'Transactions added. You can continue or close.' : 'Lançamentos adicionados. Você pode continuar ou fechar.');
+              setQuickEntrySuccess(summary.source === 'invoice'
+                ? null
+                : locale === 'en' ? 'Transactions added. You can continue or close.' : 'Lançamentos adicionados. Você pode continuar ou fechar.');
             }}
           />
         )}
@@ -1602,6 +1613,17 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
           <TransactionsView month={db.selectedMonth} onAdd={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }} />
         )}
       </div>
+      {quickEntryBatch?.source === 'invoice' && (
+        <SavedWave
+          key={quickEntryBatch.id}
+          fullScreen
+          title={locale === 'en'
+            ? `${quickEntryBatch.count} ${quickEntryBatch.count === 1 ? 'transaction' : 'transactions'} saved`
+            : `${quickEntryBatch.count} ${quickEntryBatch.count === 1 ? 'lançamento salvo' : 'lançamentos salvos'}`}
+          total={formatCurrency(quickEntryBatch.totalCents / 100)}
+          totalLabel={locale === 'en' ? 'total' : 'no total'}
+        />
+      )}
     </div>
   );
 }

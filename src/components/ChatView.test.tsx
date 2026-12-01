@@ -437,16 +437,14 @@ describe('ditado no ChatView', () => {
 });
 
 describe('envio e parser no ChatView', () => {
-  it('mantém o contexto do lançamento entre respostas e não envia contexto financeiro interno', async () => {
+  it('mantém o rascunho do lançamento e resolve a resposta curta sem outra chamada à IA', async () => {
     const categoryNames = ['Alimentação', 'Mercado'];
     const cards = [{ id: 'c6-test', bank: 'C6', last4: '8649' }];
     const onCommand = vi.fn((command) => ({
       kind: 'answer' as const,
       text: command.name ? 'Compra pronta para revisar.' : 'Diga o nome da compra (o estabelecimento).',
     }));
-    mocks.send
-      .mockResolvedValueOnce('{"action":"add_purchase","amount":45,"category":"Alimentação","paymentMethod":"debito_pix","response":"Preparando a compra."}')
-      .mockResolvedValueOnce('{"action":"add_purchase","name":"Bar da Cachaça","amount":45,"category":"Alimentação","paymentMethod":"debito_pix","response":"Compra pronta para revisar."}');
+    mocks.send.mockResolvedValueOnce('{"action":"add_purchase","amount":45,"category":"Alimentação","paymentMethod":"debito_pix","response":"Preparando a compra."}');
     render({
       quickPurchase: true,
       universe: { ...universe, categoryNames, cards },
@@ -458,9 +456,8 @@ describe('envio e parser no ChatView', () => {
     type('Bar da Cachaça');
     await send();
 
-    expect(mocks.send).toHaveBeenCalledTimes(2);
+    expect(mocks.send).toHaveBeenCalledOnce();
     const firstRequest = mocks.send.mock.calls[0][0];
-    const secondRequest = mocks.send.mock.calls[1][0];
     const firstMessages = firstRequest.messages as Array<{ role: string; content: string }>;
     expect(firstMessages[0].content).toContain('Categorias disponíveis: Alimentação, Mercado.');
     expect(firstMessages[0].content).toContain('Cartões disponíveis: C6 8649.');
@@ -469,26 +466,17 @@ describe('envio e parser no ChatView', () => {
     expect(firstMessages[0].content).not.toContain('CONTEXTO FICTÍCIO');
     expect(firstMessages[0].content).not.toContain('Entrada ');
     expect(firstMessages[0].content).not.toContain('backend');
-    expect(firstMessages[1].content).toBe('Quero lançar esta compra: 45 reais hoje no débito, almoço');
-    expect(secondRequest.messages).toEqual([
-      { role: 'system', content: expect.any(String) },
-      { role: 'user', content: 'Quero lançar esta compra: 45 reais hoje no débito, almoço' },
-      { role: 'assistant', content: 'Qual é o nome do estabelecimento?' },
-      { role: 'user', content: 'Bar da Cachaça' },
-    ]);
     expect(onCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       action: 'add_purchase', name: 'Bar da Cachaça', amount: 45, paymentMethod: 'debito_pix',
     }));
   });
 
-  it('completa o comando parcial mesmo se a IA tratar o estabelecimento como busca de transação', async () => {
+  it('completa o comando parcial mesmo sem consultar a IA novamente para o estabelecimento', async () => {
     const planned = vi.fn(() => 'Lançado');
     const onCommand = vi.fn((command) => command.name
       ? { kind: 'plan' as const, summary: ['Compra pronta para conferir'], apply: planned }
       : { kind: 'answer' as const, text: 'Diga o nome da compra (o estabelecimento).' });
-    mocks.send
-      .mockResolvedValueOnce('{"action":"add_purchase","amount":35,"category":"Alimentação","paymentMethod":"debito_pix","response":"Qual o estabelecimento?"}')
-      .mockResolvedValueOnce('{"action":"get_month_detail","month":"Novembro 2026","response":"Buscando a transação."}');
+    mocks.send.mockResolvedValueOnce('{"action":"add_purchase","amount":35,"category":"Alimentação","paymentMethod":"debito_pix","response":"Qual o estabelecimento?"}');
     render({
       quickPurchase: true,
       quickPrompt: 'Quero lançar esta compra: 35 reais de almoço no débito',
@@ -508,6 +496,37 @@ describe('envio e parser no ChatView', () => {
     }));
     expect(find((node) => node.props.className === 'chat-pending-change')).toBeDefined();
     expect(button('assistantApply')).toBeDefined();
+    expect(mocks.send).toHaveBeenCalledOnce();
+  });
+
+  it('aceita o valor em texto curto sem repetir a pergunta à IA', async () => {
+    const planned = vi.fn(() => 'Lançado');
+    const onCommand = vi.fn(() => ({
+      kind: 'plan' as const,
+      summary: ['Compra pronta para conferir'],
+      apply: planned,
+    }));
+    mocks.send.mockResolvedValueOnce('{"action":"none","response":"Qual foi o valor da compra?"}');
+    render({
+      quickPurchase: true,
+      universe: { ...universe, categoryNames: ['Alimentação'] },
+      quickPrompt: 'Quero lançar compra no Café Fictício no débito, categoria Alimentação',
+      onQuickPromptConsumed: () => { props.quickPrompt = null; },
+      onCommand,
+    });
+    await settle();
+    type('R$ 35,90');
+    await send();
+
+    expect(mocks.send).toHaveBeenCalledOnce();
+    expect(onCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: 'add_purchase',
+      name: 'Café Fictício',
+      amount: 35.9,
+      category: 'Alimentação',
+      paymentMethod: 'debito_pix',
+    }));
+    expect(find((node) => node.props.className === 'chat-pending-change')).toBeDefined();
     expect(planned).not.toHaveBeenCalled();
   });
 
