@@ -30,7 +30,8 @@
   top: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%) translateY(-4px);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.2;
   font-weight: 600;
   white-space: nowrap;
   color: #e5e7eb;

@@ -379,8 +379,27 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   }, []);
 
   useEffect(() => {
-    monthButtonRefs.current[db.selectedMonthId]?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
-  }, [db.months, db.selectedMonthId]);
+    const centerSelectedMonth = () => {
+      const selectedButton = monthButtonRefs.current[db.selectedMonthId];
+      const scrollContainer = selectedButton?.parentElement;
+      if (!selectedButton || !scrollContainer) return;
+
+      const containerRect = scrollContainer.getBoundingClientRect();
+      const buttonRect = selectedButton.getBoundingClientRect();
+      const targetLeft = scrollContainer.scrollLeft
+        + buttonRect.left
+        - containerRect.left
+        - (scrollContainer.clientWidth - buttonRect.width) / 2;
+      scrollContainer.scrollLeft = Math.max(
+        0,
+        Math.min(targetLeft, scrollContainer.scrollWidth - scrollContainer.clientWidth),
+      );
+    };
+
+    centerSelectedMonth();
+    window.addEventListener('resize', centerSelectedMonth);
+    return () => window.removeEventListener('resize', centerSelectedMonth);
+  }, [db.months, db.selectedMonthId, tab]);
 
   // A barra de meses cola embaixo do header, cuja altura muda com a safe area do dispositivo.
   useEffect(() => {
@@ -1179,19 +1198,19 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             {
               id: 'purchase',
               label: locale === 'en' ? 'Purchase' : 'Compra',
-              icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h15l-1.5 9h-12z" /><path d="M6 6 5 3H2" /><circle cx="9" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></svg>,
+              icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h15l-1.5 9h-12z" /><path d="M6 6 5 3H2" /><circle cx="9" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></svg>,
               onSelect: () => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); },
             },
             {
               id: 'invoice',
               label: locale === 'en' ? 'Statement' : 'Fatura',
-              icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z" /><path d="M10 8h4M10 12h4" /></svg>,
+              icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z" /><path d="M10 8h4M10 12h4" /></svg>,
               onSelect: () => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); },
             },
             {
               id: 'assistant',
               label: locale === 'en' ? 'AI' : 'IA',
-              icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg>,
+              icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg>,
               onSelect: () => { setTab('chat'); setEditMode(false); },
             },
           ]}

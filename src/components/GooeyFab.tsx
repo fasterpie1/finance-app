@@ -20,20 +20,20 @@ interface Props {
 
 // Posições das ações em leque acima do botão (px, relativas ao centro do "+").
 const SPREAD = [
-  { x: -78, y: -70 },
-  { x: 0, y: -108 },
-  { x: 78, y: -70 },
+  { x: -92, y: -90 },
+  { x: 0, y: -140 },
+  { x: 92, y: -90 },
 ];
 const COMPACT_SPREAD = [
-  { x: -78, y: -54 },
-  { x: 0, y: -82 },
-  { x: 78, y: -54 },
+  { x: -100, y: -112 },
+  { x: 0, y: -136 },
+  { x: 100, y: -112 },
 ];
 
-const GROUP_W = 220;
-const GROUP_H = 180;
-const FAB = 52;
-const ACTION = 46;
+const GROUP_W = 280;
+const GROUP_H = 230;
+const FAB = 60;
+const ACTION = 56;
 
 /**
  * Botão "+" líquido: ao abrir, as ações saem dele como gotas e se separam; ao fechar, voltam e se fundem.
@@ -68,7 +68,7 @@ export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label
   }, [open, onOpenChange, triggerRef]);
 
   const centerLeft = GROUP_W / 2;
-  const centerTop = GROUP_H - FAB / 2 - 6;
+  const centerTop = GROUP_H - FAB / 2 - 10;
   const spread = compact ? COMPACT_SPREAD : SPREAD;
 
   return (
@@ -118,7 +118,7 @@ export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label
             onClick={() => onOpenChange(!open)}
             style={{ width: FAB, height: FAB, color: ink, pointerEvents: 'auto' }}
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
