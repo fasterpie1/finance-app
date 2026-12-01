@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { centsToAmount } from '../services/cardTransactions';
 import { getMonthlyBudgetSummary, getSavingsGoalProgress } from '../services/monthlyBudget';
 import { usePreferences } from '../i18n';
+import { RollingNumber } from './RollingNumber';
 
 interface Props {
   predictedRemainderCents: number;
@@ -140,7 +141,7 @@ export function MonthlyLimitHero({
         </div>
         <div className="monthly-limit-values">
           <div className="monthly-limit-amount privacy-mask" aria-label={hideValues ? text.privacy : undefined} style={{ color: hideValues ? 'var(--privacy-mask)' : state.text }}>
-            {hideValues ? maskedMoney : formatMoney(centsToAmount(summary.availableCents))}
+            {hideValues ? maskedMoney : <RollingNumber value={formatMoney(centsToAmount(summary.availableCents))} />}
           </div>
           <div className="monthly-limit-context">
             {text.predicted}: {hideValues ? maskedMoney : formatMoney(centsToAmount(summary.predictedRemainderCents))}

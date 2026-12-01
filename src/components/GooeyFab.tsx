@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { Liquid } from 'liquid-gooey';
 
 export interface GooeyFabAction {
@@ -24,6 +24,11 @@ const SPREAD = [
   { x: 0, y: -108 },
   { x: 78, y: -70 },
 ];
+const COMPACT_SPREAD = [
+  { x: -78, y: -54 },
+  { x: 0, y: -82 },
+  { x: 78, y: -54 },
+];
 
 const GROUP_W = 220;
 const GROUP_H = 180;
@@ -38,6 +43,17 @@ const ACTION = 46;
 export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label, closeLabel }: Props) {
   const fill = theme === 'light' ? '#151515' : '#f0f0f0';
   const ink = theme === 'light' ? '#ffffff' : '#0a0a0a';
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && (window.visualViewport?.height ?? window.innerHeight) < 440);
+
+  useEffect(() => {
+    const updateViewport = () => setCompact((window.visualViewport?.height ?? window.innerHeight) < 440);
+    window.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('resize', updateViewport);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('resize', updateViewport);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -53,6 +69,7 @@ export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label
 
   const centerLeft = GROUP_W / 2;
   const centerTop = GROUP_H - FAB / 2 - 6;
+  const spread = compact ? COMPACT_SPREAD : SPREAD;
 
   return (
     <div className={`gooey-fab${open ? ' is-open' : ''}`} style={{ position: 'relative', flex: `0 0 ${FAB}px`, width: FAB, height: FAB }}>
@@ -67,8 +84,8 @@ export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label
           <Liquid.Item
             key={action.id}
             style={{ position: 'absolute', left: centerLeft - ACTION / 2, top: centerTop - ACTION / 2 }}
-            x={open ? SPREAD[index].x : 0}
-            y={open ? SPREAD[index].y : 0}
+            x={open ? spread[index].x : 0}
+            y={open ? spread[index].y : 0}
             transition="bouncy"
             delay={open ? index * 45 : (SPREAD.length - 1 - index) * 30}
           >

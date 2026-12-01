@@ -37,7 +37,8 @@ interface Props {
   /** Chamado quando o print era extrato de conta: as linhas entram como Débito/Pix. */
   onImportExpenses: (expenses: ImportedExpense[]) => void;
   /** Chamado quando o usuário lança o que revisou; a tela do cartão volta para a fatura. */
-  onLaunched?: () => void;
+  /** Chamado depois de lançar: quantos itens entraram e a soma deles (estornos descontam, pagamentos de fatura ficam fora). */
+  onLaunched?: (summary: { count: number; totalCents: number }) => void;
   userId: string | null;
   month: string;
   year: number;
@@ -162,6 +163,15 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
 
   const handleConfirm = () => {
     const chosen = items.filter((i) => i.selected && i.name.trim() && i.amount > 0);
+    const launchedSummary = {
+      count: chosen.length,
+      totalCents: chosen.reduce((sum, item) => {
+        const type = item.type;
+        if (type === 'PAYMENT') return sum;
+        const cents = Math.round(item.amount * 100);
+        return type === 'REFUND' ? sum - cents : sum + cents;
+      }, 0),
+    };
     if (chosen.length === 0) {
       // Antes isso era um return mudo: nada era lançado e nenhuma explicação aparecia na tela.
       setError(t('importNothingSelected'));
@@ -188,7 +198,7 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
           : undefined,
       })));
       clearReview();
-      onLaunched?.();
+      onLaunched?.(launchedSummary);
       return;
     }
     const invoiceId = makeId();
@@ -228,7 +238,7 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       chosen.filter((item) => item.duplicateConfirmed).map((item) => item.id),
     );
     clearReview();
-    onLaunched?.();
+    onLaunched?.(launchedSummary);
   };
 
   // Revoga a URL de preview ao trocar de arquivo ou desmontar, evitando vazamento.

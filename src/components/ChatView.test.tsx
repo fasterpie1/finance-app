@@ -202,6 +202,16 @@ afterEach(() => {
   expect(forbidden).not.toHaveBeenCalled();
 });
 
+describe('borda animada do chat', () => {
+  it('permanece visível enquanto a tela da IA está ativa', () => {
+    const composer = () => find((node) => node.props.className?.startsWith('chat-input-box') === true);
+    expect(composer().props.className).toBe('chat-input-box is-active');
+
+    render({ isActive: false });
+    expect(composer().props.className).toBe('chat-input-box');
+  });
+});
+
 describe('foto no ChatView', () => {
   it('prepara e mostra a foto sem enviar; permite remover o anexo pronto', async () => {
     const target = select();

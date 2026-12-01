@@ -89,8 +89,8 @@ body[data-theme='light'] .gooey-fab-label { color: #f4f5f7; }
   mask-composite: exclude;
 }
 
-.chat-input-box.is-thinking::before { opacity: 1; animation: ai-beam-spin 2.2s linear infinite; }
-.chat-input-box.is-thinking { box-shadow: 0 0 22px rgba(129, 140, 248, 0.18); transition: box-shadow 500ms ease; }
+.chat-input-box.is-active::before { opacity: 1; animation: ai-beam-spin 2.2s linear infinite; }
+.chat-input-box.is-active { box-shadow: 0 0 22px rgba(129, 140, 248, 0.18); transition: box-shadow 500ms ease; }
 
 @keyframes ai-beam-spin { to { --ai-beam-angle: 360deg; } }
 
@@ -272,7 +272,7 @@ body[data-theme='light'] .goal-metal-glint { background-image: linear-gradient(1
   .liquid-nav-pill,
   .rolling-strip { transition: none !important; }
   .gooey-fab-backdrop,
-  .chat-input-box.is-thinking::before,
+  .chat-input-box.is-active::before,
   .chat-shimmer,
   .theme-ai-message-assistant[data-latest],
   .chat-saved-wave-check,
@@ -286,4 +286,93 @@ body[data-theme='light'] .goal-metal-glint { background-image: linear-gradient(1
   .quick-entry-success.is-wave { animation: none !important; clip-path: none; }
   .chat-saved-wave-check path { animation: none !important; stroke-dashoffset: 0; }
   .chat-shimmer { color: #8b8b8b !important; background: none; }
+}
+
+/* Total do lote na onda de confirmação */
+.chat-saved-wave-total { margin-top: 2px; font-size: 13px; color: #a8a8a8; }
+.chat-saved-wave-total strong { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: #f0f0f0; }
+.chat-saved-wave-note { margin-top: 6px; font-size: 11px; color: #8b8b8b; }
+body[data-theme='light'] .chat-saved-wave-total { color: #475569; }
+body[data-theme='light'] .chat-saved-wave-total strong { color: #0f172a; }
+body[data-theme='light'] .chat-saved-wave-note { color: #64748b; }
+
+/* ==========================================================================
+   App todo mais fluido, de leve: as mesmas curvas de mola do botão líquido,
+   sem filtro gooey (o filtro fica só no botão + e na barra de abas, porque
+   no Safari do iPhone ele é processado pela CPU).
+   ========================================================================== */
+:root {
+  --smooth-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --smooth-spring-soft: cubic-bezier(0.32, 1.22, 0.6, 1);
+  --smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html { scroll-behavior: smooth; }
+
+/* Troca de aba: a tela nova desliza do lado da aba tocada */
+.app-content[data-dir='none'] { animation: smooth-page-rise 360ms var(--smooth-out) both; }
+.app-content[data-dir='forward'] { animation: smooth-page-from-right 420ms var(--smooth-out) both; }
+.app-content[data-dir='back'] { animation: smooth-page-from-left 420ms var(--smooth-out) both; }
+@keyframes smooth-page-rise { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
+@keyframes smooth-page-from-right { from { opacity: 0; transform: translate3d(24px, 0, 0); } 60% { opacity: 1; } }
+@keyframes smooth-page-from-left { from { opacity: 0; transform: translate3d(-24px, 0, 0); } 60% { opacity: 1; } }
+
+/* Seções: abrem crescendo de verdade (a página abaixo desliza junto) */
+.app-section-body.is-open {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: smooth-section-grow 420ms var(--smooth-out) both;
+}
+.app-section-body.is-open > .app-section-content {
+  min-height: 0;
+  animation: smooth-section-clip 420ms linear, smooth-section-fade 360ms var(--smooth-out) both;
+}
+@keyframes smooth-section-grow { from { grid-template-rows: 0fr; } }
+@keyframes smooth-section-clip { 0%, 100% { overflow: hidden; } }
+@keyframes smooth-section-fade { from { opacity: 0; transform: translate3d(0, -6px, 0); } }
+.app-chevron { transition: transform 460ms var(--smooth-spring); }
+
+/* Toques: todo botão afunda de leve e volta com mola */
+.app-shell button { transition-timing-function: var(--smooth-spring); }
+.app-shell button:not(:disabled):not([style*='translate']):active { transform: scale(0.97); }
+
+/* Meses: o mês escolhido acende com um pulinho */
+.theme-month-selector button { transition: color 220ms ease, background-color 220ms ease, border-color 220ms ease, transform 320ms var(--smooth-spring) !important; }
+.theme-month-selector button.theme-month-active { animation: smooth-chip-pop 420ms var(--smooth-spring); }
+@keyframes smooth-chip-pop { 0% { transform: scale(0.92); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+
+/* Conta paga: o visto entra com mola */
+.theme-bill-row button[role='checkbox'][aria-checked='true'] > span { animation: smooth-check-pop 460ms var(--smooth-spring); }
+@keyframes smooth-check-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+
+/* Lançamento rápido e configurações: sobem/deslizam com mola macia */
+.quick-entry-backdrop { animation: smooth-fade-in 240ms ease-out both; }
+.quick-entry-sheet { animation: smooth-sheet-up 560ms var(--smooth-spring-soft) both !important; }
+.settings-drawer { animation: smooth-drawer-in 480ms var(--smooth-spring-soft) both !important; }
+@keyframes smooth-fade-in { from { opacity: 0; } }
+@keyframes smooth-sheet-up { from { transform: translate3d(0, 100%, 0); } }
+@keyframes smooth-drawer-in { from { transform: translate3d(100%, 0, 0); } }
+
+/* Avisos (sincronização, nova versão) descem suavemente */
+.sync-banner { animation: smooth-banner-in 420ms var(--smooth-spring-soft) both; }
+@keyframes smooth-banner-in { from { opacity: 0; transform: translate3d(0, -10px, 0); } }
+
+/* Cards de resumo respondem ao toque */
+.theme-summary-card { transition: transform 320ms var(--smooth-spring), border-color 160ms ease, box-shadow 160ms ease; }
+.theme-summary-card:active { transform: scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .app-content[data-dir],
+  .app-section-body.is-open,
+  .app-section-body.is-open > .app-section-content,
+  .theme-month-selector button.theme-month-active,
+  .theme-bill-row button[role='checkbox'][aria-checked='true'] > span,
+  .quick-entry-backdrop,
+  .quick-entry-sheet,
+  .settings-drawer,
+  .sync-banner { animation: none !important; }
+  .app-chevron,
+  .theme-summary-card { transition: none !important; }
+  .app-shell button:not(:disabled):active { transform: none; }
 }

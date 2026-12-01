@@ -1,3 +1,4 @@
+import { SavedWave } from './SavedWave';
 import React, { useState, useRef, useEffect } from 'react';
 import { assistantRequestFitsBudget, buildAssistantChatRequest, buildAssistantHistory, classifyGroqError, deleteGroqKey, GroqRequestError, hasGroqKey, needsAssistantHistory, saveGroqKey, sendGroqChat } from '../services/groq';
 import { prepareChatImage, type ChatImage } from '../services/statementFiles';
@@ -155,7 +156,7 @@ const IconAI = () => (
 );
 
 export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, embedded = false, quickPurchase = false, quickPrompt, onQuickPromptConsumed, calendarActions, onCommand }) => {
-  const { t, locale } = usePreferences();
+  const { t, locale, formatMoney } = usePreferences();
   const [messages, setMessages] = useState<Message[]>(() => loadChat(userId));
   const [input, setInput] = useState('');
   const [attachment, setAttachment] = useState<ChatImage | null>(null);
@@ -166,15 +167,16 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const [retrySeconds, setRetrySeconds] = useState(0);
   const speechSupported = supportsSpeechInput();
   const [loading, setLoading] = useState(false);
-  // Borda de luz só quando a resposta passa de ~0,7 s, para não piscar em respostas rápidas.
-  const [beamOn, setBeamOn] = useState(false);
-  useEffect(() => {
-    if (!loading) { setBeamOn(false); return; }
-    const timer = setTimeout(() => setBeamOn(true), 700);
-    return () => clearTimeout(timer);
-  }, [loading]);
   // Onda de confirmação depois de salvar um lançamento pelo lançamento rápido.
-  const [savedWave, setSavedWave] = useState<{ id: number; lines: string[] } | null>(null);
+  const [savedWave, setSavedWave] = useState<{ id: number; lines: string[]; count: number; totalCents: number } | null>(null);
+  // Soma das compras confirmadas enquanto o lançamento rápido está aberto: a onda mostra o acumulado.
+  const pendingAmountRef = useRef<number | null>(null);
+  const sessionRef = useRef({ count: 0, totalCents: 0 });
+  useEffect(() => {
+    if (isActive) return;
+    sessionRef.current = { count: 0, totalCents: 0 };
+    setSavedWave(null);
+  }, [isActive]);
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showKeySetup, setShowKeySetup] = useState(() => readUserStorage(userId, STORAGE_KEY_GROQ_STATUS) !== 'true');
@@ -341,7 +343,12 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const applyPending = (confirmationText?: string) => {
     if (!pending) return;
     const result = pending.apply();
-    if (quickPurchase) setSavedWave({ id: Date.now(), lines: pending.summary.slice(0, 3) });
+    if (quickPurchase) {
+      const amount = pendingAmountRef.current;
+      if (amount != null) sessionRef.current = { count: sessionRef.current.count + 1, totalCents: sessionRef.current.totalCents + Math.round(amount * 100) };
+      setSavedWave({ id: Date.now(), lines: pending.summary.slice(0, 3), ...sessionRef.current });
+    }
+    pendingAmountRef.current = null;
     quickPurchaseDraftRef.current = null;
     setPending(null);
     setMessages((prev) => [
@@ -585,6 +592,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
         return;
       }
       if (quickPurchase) quickPurchaseDraftRef.current = null;
+      pendingAmountRef.current = quickPurchase && command.action === 'add_purchase' && typeof command.amount === 'number' ? command.amount : null;
       setPending({ summary: outcome.summary, apply: outcome.apply });
       setMessages((prev) => [...prev, { role: 'assistant', content: command.response ?? outcome.summary[0] ?? '' }]);
     } catch (err) {
@@ -761,20 +769,15 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
       )}
 
       {savedWave && !pending && (
-        <div key={savedWave.id} className="chat-saved-wave" role="status">
-          <div className="chat-saved-wave-body">
-            <svg className="chat-saved-wave-check" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-              <circle cx="20" cy="20" r="18" fill="rgba(16,185,129,.14)" stroke="#34d399" strokeWidth="1.6" />
-              <path d="M12.5 20.5 L18 26 L28 15" fill="none" stroke="#34d399" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
-            </svg>
-            <div style={{ minWidth: 0 }}>
-              <div className="chat-saved-wave-title">{locale === 'en' ? 'Transaction saved' : 'Lançamento salvo'}</div>
-              <ul className="chat-saved-wave-lines">{savedWave.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
-            </div>
-          </div>
-          <span className="chat-saved-wave-ring" aria-hidden="true" />
-          <span className="chat-saved-wave-ring is-echo" aria-hidden="true" />
-        </div>
+        <SavedWave
+          key={savedWave.id}
+          title={savedWave.count > 1
+            ? (locale === 'en' ? `${savedWave.count} transactions saved` : `${savedWave.count} lançamentos salvos`)
+            : (locale === 'en' ? 'Transaction saved' : 'Lançamento salvo')}
+          total={savedWave.count > 1 ? formatMoney(savedWave.totalCents / 100) : undefined}
+          totalLabel={savedWave.count > 1 ? (locale === 'en' ? 'total so far' : 'no total até agora') : undefined}
+          lines={savedWave.lines}
+        />
       )}
 
       {messages.length > MAX_STORED_MESSAGES - 5 && (
@@ -802,7 +805,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
             <button className="chat-media-button" type="button" onClick={cancelDictation}>{t('chatCancelDictation')}</button>
           </div>
         )}
-        <div className={`chat-input-box${beamOn ? ' is-thinking' : ''}`}>
+        <div className={`chat-input-box${isActive ? ' is-active' : ''}`}>
           <textarea className="chat-text-input" aria-label={t('askAboutExpenses')} placeholder={t('askAboutExpenses')} value={input} readOnly={dictating} onChange={(e) => setInput(e.target.value)} onKeyDown={onKeyDown} rows={input ? 2 : 1} />
           <div className="chat-composer-actions">
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void selectPhoto(event); }} hidden />

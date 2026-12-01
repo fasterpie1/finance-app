@@ -1,4 +1,5 @@
 import React from 'react';
+import { RollingNumber } from './RollingNumber';
 
 interface Props {
   title: string;
@@ -68,7 +69,7 @@ export const SummaryCard: React.FC<Props> = ({ title, value, accent = 'default',
           transition: 'color 0.2s',
         }}
       >
-        {hidden ? '••••' : value}
+        {hidden ? '••••' : <RollingNumber value={value} duration={700} />}
       </div>
       {subtitle && (
         <div style={{ fontSize: 11, color: '#8b8b8b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle}</div>

@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { useModalA11y } from '../hooks/useModalA11y';
 import { usePreferences } from '../i18n';
+import { SavedWave } from './SavedWave';
 
 export type QuickEntryMode = 'home' | 'assistant' | 'invoice';
 
@@ -8,6 +9,8 @@ interface Props {
   open: boolean;
   mode: QuickEntryMode;
   successMessage?: string | null;
+  /** Lote recém-lançado pela importação: mostra a onda com a quantidade e o total. */
+  savedBatch?: { id: number; count: number; totalCents: number } | null;
   assistantContent?: ReactNode;
   invoiceContent?: ReactNode;
   onClose: () => void;
@@ -53,6 +56,7 @@ export function QuickEntrySheet({
   open,
   mode,
   successMessage,
+  savedBatch,
   assistantContent,
   invoiceContent,
   onClose,
@@ -60,7 +64,7 @@ export function QuickEntrySheet({
   onAskAssistant,
   onImportInvoice,
 }: Props) {
-  const { locale } = usePreferences();
+  const { locale, formatMoney } = usePreferences();
   const text = copy[locale];
   const [description, setDescription] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +106,17 @@ export function QuickEntrySheet({
           </div>
         </div>
         <p className="quick-entry-description">{text.description}</p>
-        {successMessage && <p key={successMessage} className="quick-entry-success is-wave" role="status">{successMessage}</p>}
+        {savedBatch ? (
+          <SavedWave
+            key={savedBatch.id}
+            title={locale === 'en'
+              ? `${savedBatch.count} ${savedBatch.count === 1 ? 'transaction' : 'transactions'} saved`
+              : `${savedBatch.count} ${savedBatch.count === 1 ? 'lançamento salvo' : 'lançamentos salvos'}`}
+            total={formatMoney(savedBatch.totalCents / 100)}
+            totalLabel={locale === 'en' ? 'total' : 'no total'}
+            note={successMessage ?? undefined}
+          />
+        ) : successMessage && <p key={successMessage} className="quick-entry-success is-wave" role="status">{successMessage}</p>}
         <label className="quick-entry-label" htmlFor="quick-entry-description">{locale === 'en' ? 'Describe your purchase' : 'Descreva a compra'}</label>
         <textarea
           ref={inputRef}

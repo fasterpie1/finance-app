@@ -3124,6 +3124,10 @@ body[data-theme='light'] {
   outline-offset: 3px;
 }
 
+.chat-text-input:focus-visible {
+  outline: none;
+}
+
 .app-content-dashboard > .theme-month-selector {
   border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
 }

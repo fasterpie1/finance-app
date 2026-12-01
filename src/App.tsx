@@ -140,6 +140,7 @@ function useKeyboardOpen() {
     const vv = window.visualViewport;
     if (!vv) return;
     let tallest = vv.height;
+    let referenceWidth = vv.width;
     const check = () => {
       // O chat precisa medir exatamente o que aparece: com 100dvh o shell continua do tamanho
       // de antes do teclado e o navegador rola o documento, escondendo a última resposta.
@@ -150,7 +151,13 @@ function useKeyboardOpen() {
       // Com o zoom de pinça liberado, vv.height encolhe sem nenhum teclado: multiplicar pela
       // escala devolve a altura visível invariante a zoom, que só cai de verdade com teclado.
       const visivel = vv.height * vv.scale;
-      tallest = Math.max(tallest, visivel);
+      // Rotação muda a largura e a altura juntas; reinicia a referência em vez de ocultar a navegação.
+      if (Math.abs(vv.width - referenceWidth) > 100) {
+        referenceWidth = vv.width;
+        tallest = visivel;
+      } else {
+        tallest = Math.max(tallest, visivel);
+      }
       // Em resizes-content o innerHeight encolhe junto com o viewport, então a razão antiga
       // nunca disparava; a maior altura já medida funciona nos dois modos.
       setOpen(tallest - visivel > 140);
@@ -209,7 +216,7 @@ const IconEyeClosed = () => (
   </svg>
 );
 const IconChevron = ({ open }: { open: boolean }) => (
-  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>
+  <svg className="app-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" style={{ transform: open ? 'rotate(180deg)' : 'none' }}>
     <path d="M2 4l4 4 4-4" stroke="#444" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
@@ -253,7 +260,7 @@ function CollapsibleSection({ title, count, totalAmount, isOpen, onToggle, right
         </div>
         {isOpen && !editMode && rightAction}
       </div>
-      <div id={contentId}>{isOpen && !editMode && <div className="app-section-content">{children}</div>}</div>
+      <div id={contentId} key={isOpen && !editMode ? 'open' : 'closed'} className={isOpen && !editMode ? 'app-section-body is-open' : 'app-section-body'}>{isOpen && !editMode && <div className="app-section-content">{children}</div>}</div>
     </section>
   );
 }
@@ -290,6 +297,16 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   );
   const paymentCards = usePaymentCards(userId);
   const [tab, setTab] = useState<Tab>('dashboard');
+  // Direção da troca de aba: a tela nova desliza a partir do lado da aba tocada.
+  const [previousTab, setPreviousTab] = useState<Tab>(tab);
+  const [tabDirection, setTabDirection] = useState<'forward' | 'back' | 'none'>('none');
+  if (previousTab !== tab) {
+    const order: Tab[] = ['dashboard', 'cartao', 'transactions', 'chat'];
+    const from = order.indexOf(previousTab);
+    const to = order.indexOf(tab);
+    setPreviousTab(tab);
+    setTabDirection(from < 0 || to < 0 ? 'none' : to > from ? 'forward' : 'back');
+  }
   const [addSection, setAddSection] = useState<AddSection>(null);
   const [quickEntryOpen, setQuickEntryOpen] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
@@ -297,6 +314,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const navRef = useRef<HTMLElement>(null);
   const [quickEntryMode, setQuickEntryMode] = useState<QuickEntryMode>('home');
   const [quickEntrySuccess, setQuickEntrySuccess] = useState<string | null>(null);
+  const [quickEntryBatch, setQuickEntryBatch] = useState<{ id: number; count: number; totalCents: number } | null>(null);
   const [quickPrompt, setQuickPrompt] = useState<string | null>(null);
   const statementImportRef = useRef<StatementImportPanelHandle>(null);
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
@@ -1138,7 +1156,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
 
       {/* ─── Bottom Nav ─── */}
       <nav className="app-nav" aria-label={locale === 'en' ? 'Main navigation' : 'Navegação principal'} style={{
-        position: 'fixed', bottom: 0, left: 0, right: 0, height: 68,
+        position: 'fixed', bottom: 0, left: 0, right: 0, height: 'calc(68px + env(safe-area-inset-bottom, 0px))',
         background: '#0e0e0e', borderTop: '1px solid #151515',
         display: keyboardOpen ? 'none' : 'flex', alignItems: 'center', justifyContent: 'space-around',
         zIndex: 100, paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -1162,13 +1180,13 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               id: 'purchase',
               label: locale === 'en' ? 'Purchase' : 'Compra',
               icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h15l-1.5 9h-12z" /><path d="M6 6 5 3H2" /><circle cx="9" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></svg>,
-              onSelect: () => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickPrompt(null); setQuickEntryOpen(true); },
+              onSelect: () => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); },
             },
             {
               id: 'invoice',
               label: locale === 'en' ? 'Statement' : 'Fatura',
               icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z" /><path d="M10 8h4M10 12h4" /></svg>,
-              onSelect: () => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickPrompt(null); setQuickEntryOpen(true); },
+              onSelect: () => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); },
             },
             {
               id: 'assistant',
@@ -1190,16 +1208,17 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         open={quickEntryOpen}
         mode={quickEntryMode}
         successMessage={quickEntrySuccess}
-        onModeChange={(mode) => { setQuickEntryMode(mode); setQuickEntrySuccess(null); }}
+        savedBatch={quickEntryBatch}
+        onModeChange={(mode) => { setQuickEntryMode(mode); setQuickEntrySuccess(null); setQuickEntryBatch(null); }}
         onClose={() => { setQuickEntryOpen(false); setQuickEntryMode('home'); setQuickPrompt(null); }}
         onAskAssistant={(description) => {
           setQuickPrompt(`Quero lançar esta compra: ${description}`);
           setQuickEntryMode('assistant');
-          setQuickEntrySuccess(null);
+          setQuickEntrySuccess(null); setQuickEntryBatch(null);
         }}
         onImportInvoice={() => {
           setQuickEntryMode('invoice');
-          setQuickEntrySuccess(null);
+          setQuickEntrySuccess(null); setQuickEntryBatch(null);
           statementImportRef.current?.openFilePicker();
         }}
         assistantContent={(
@@ -1234,7 +1253,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                 thirdPartyName: allocation?.thirdPartyShares[0]?.personName,
               };
             }))}
-            onLaunched={() => {
+            onLaunched={(summary) => {
+              setQuickEntryBatch({ id: Date.now(), count: summary.count, totalCents: summary.totalCents });
               setQuickEntryMode('home');
               setQuickEntrySuccess(locale === 'en' ? 'Transactions added. You can continue or close.' : 'Lançamentos adicionados. Você pode continuar ou fechar.');
             }}
@@ -1355,7 +1375,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
       )}
 
       {/* ─── Main ─── */}
-      <div key={tab} className={`app-content app-content-${tab}${tab === 'chat' ? ' app-content-chat' : ''}`} style={{ maxWidth: 900, margin: '0 auto', padding: '16px 16px calc(76px + env(safe-area-inset-bottom, 0px) + 24px)', display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div key={tab} data-dir={tabDirection} className={`app-content app-content-${tab}${tab === 'chat' ? ' app-content-chat' : ''}`} style={{ maxWidth: 900, margin: '0 auto', padding: '16px 16px calc(76px + env(safe-area-inset-bottom, 0px) + 24px)', display: 'flex', flexDirection: 'column', gap: 20 }}>
 
         {/* Month selector */}
         {tab !== 'chat' && <div className="theme-month-selector" style={{ display: 'flex', gap: 5, overflowX: 'auto', alignItems: 'center' }}>
@@ -1560,7 +1580,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
           />
         )}
         {tab === 'transactions' && (
-          <TransactionsView month={db.selectedMonth} onAdd={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickPrompt(null); setQuickEntryOpen(true); }} />
+          <TransactionsView month={db.selectedMonth} onAdd={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }} />
         )}
       </div>
     </div>

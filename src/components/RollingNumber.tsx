@@ -6,6 +6,8 @@ interface Props {
   className?: string;
   /** Duração do giro de cada dígito, em ms. */
   duration?: number;
+  /** Rola a partir do zero na primeira pintura. Sem isso, só rola quando o valor muda. */
+  rollOnMount?: boolean;
 }
 
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -19,8 +21,8 @@ function prefersReducedMotion() {
  * pintura os dígitos partem do zero; nas trocas seguintes giram do valor anterior para o novo.
  * O texto completo fica em aria-label, então leitores de tela não ouvem a fita.
  */
-export function RollingNumber({ value, className, duration = 900 }: Props) {
-  const [armed, setArmed] = useState(prefersReducedMotion());
+export function RollingNumber({ value, className, duration = 900, rollOnMount = false }: Props) {
+  const [armed, setArmed] = useState(() => !rollOnMount || prefersReducedMotion());
   const frame = useRef(0);
 
   useEffect(() => {
