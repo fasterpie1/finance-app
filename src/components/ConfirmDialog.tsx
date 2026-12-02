@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useModalA11y } from '../hooks/useModalA11y';
 
 interface Props {
@@ -26,7 +27,7 @@ export const ConfirmDialog: React.FC<Props> = ({
   const dialogRef = useModalA11y<HTMLDivElement>(open, onClose);
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="confirm-backdrop" role="presentation" onClick={onClose}>
       <div
         ref={dialogRef}
@@ -53,6 +54,7 @@ export const ConfirmDialog: React.FC<Props> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

@@ -565,7 +565,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
         open={pendingRemoval !== null}
         title={t('removeTransaction')}
         message={t('removeFromInvoice', { merchant: pendingRemoval?.merchant ?? '' })}
-        confirmLabel={t('deleteBill')}
+        confirmLabel={t('removeTransaction')}
         cancelLabel={t('cancel')}
         tone="danger"
         onClose={() => setPendingRemoval(null)}
