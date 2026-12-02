@@ -147,6 +147,7 @@ export interface OpenFinanceInvoiceInput {
   personalAmountCents?: number;
   thirdPartyName?: string;
   thirdPartyShares?: CreditCardTransaction['thirdPartyShares'];
+  thirdPartySplitMode?: CreditCardTransaction['thirdPartySplitMode'];
 }
 
 export interface BillNotification {
@@ -292,6 +293,7 @@ export interface CreditCardPurchase {
   personalAmountCents?: number;
   thirdPartyName?: string;
   thirdPartyShares?: CreditCardTransaction['thirdPartyShares'];
+  thirdPartySplitMode?: CreditCardTransaction['thirdPartySplitMode'];
   /** Cartão que vai cobrar esta compra. Sem ele, a compra entra no grupo "sem cartão". */
   cardId?: string;
   cardLabel?: string;
@@ -581,14 +583,14 @@ export function useDashboard(userId: string | null = null) {
     }));
   }, [selectedMonthId]);
 
-  const recordReimbursement = useCallback((receipt: Omit<ReimbursementReceipt, 'id'>) => {
+  const recordReimbursement = useCallback((receipt: Omit<ReimbursementReceipt, 'id'>, monthId = selectedMonthId) => {
     const identified = { ...receipt, id: uuid() };
-    setMonths((prev) => prev.map((month) => month.id === selectedMonthId ? addReimbursementReceipt(month, identified) : month));
+    setMonths((prev) => prev.map((month) => month.id === monthId ? addReimbursementReceipt(month, identified) : month));
   }, [selectedMonthId]);
 
   const undoReimbursement = useCallback((receiptId: string) => {
-    setMonths((prev) => prev.map((month) => month.id === selectedMonthId ? removeReimbursementReceipt(month, receiptId) : month));
-  }, [selectedMonthId]);
+    setMonths((prev) => prev.map((month) => removeReimbursementReceipt(month, receiptId)));
+  }, []);
 
   const addBill = useCallback(
     (bill: Bill) => {
@@ -793,6 +795,10 @@ export function useDashboard(userId: string | null = null) {
         thirdPartyNames: purchase.owner === 'SHARED'
           ? purchase.thirdPartyShares?.map((share) => share.personName)
           : undefined,
+        thirdPartyShares: purchase.owner === 'SHARED' && purchase.thirdPartySplitMode === 'custom'
+          ? purchase.thirdPartyShares
+          : undefined,
+        thirdPartySplitMode: purchase.owner === 'SHARED' ? purchase.thirdPartySplitMode : undefined,
         purchaseDate: parseExpenseDate(purchaseDate, startName, startYear),
       };
       const invoiceId = cardInvoiceId('manual-invoice', mi.year, mi.name, purchase.cardId);
@@ -800,6 +806,7 @@ export function useDashboard(userId: string | null = null) {
         id: uuid(), invoiceId, merchant: purchase.name, amountCents: Math.round(purchase.amount * 100),
         type: purchase.installmentTotal > 1 ? 'INSTALLMENT' : 'PURCHASE',
         owner: purchase.owner ?? 'ME', personalAmountCents: purchase.personalAmountCents, thirdPartyName: purchase.thirdPartyName, thirdPartyShares: purchase.thirdPartyShares,
+        thirdPartySplitMode: purchase.thirdPartySplitMode,
         category: purchase.category, installmentCurrent: installmentNum, date: purchaseDate,
         installmentTotal: purchase.installmentTotal, source: 'MANUAL',
       };

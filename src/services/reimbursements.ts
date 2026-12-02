@@ -16,10 +16,18 @@ export interface ReimbursementBalance {
   creditCents: number;
 }
 
+export interface MonthlyReimbursementBalance extends ReimbursementBalance {
+  monthId: string;
+  monthName: string;
+  year: number;
+  periodLabel: string;
+}
+
 export interface ReimbursementItem {
   personName: string;
   merchant: string;
   date?: string;
+  periodLabel?: string;
   amountCents: number;
   installmentCurrent?: number;
   installmentTotal?: number;
@@ -122,6 +130,53 @@ export function getReimbursementBalances(
     remainingCents: Math.max(0, group.owedCents - group.receivedCents),
     creditCents: Math.max(0, group.receivedCents - group.owedCents),
   }));
+}
+
+export function getMonthlyReimbursementBalances(months: BudgetMonth[]): MonthlyReimbursementBalance[] {
+  return months.flatMap((month) => {
+    const invoices = month.creditCardInvoices ?? [];
+    const transactions = invoices.flatMap((invoice) => invoice.transactions);
+    const transactionCardIds = new Map(invoices.flatMap((invoice) => (
+      invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)
+    )));
+    return getReimbursementBalances(transactions, month.reimbursementReceipts ?? [], month.bills, transactionCardIds)
+      .map((balance) => ({
+        ...balance,
+        monthId: month.id,
+        monthName: month.name,
+        year: month.year,
+        periodLabel: `${month.name} ${month.year}`,
+      }));
+  });
+}
+
+/** Unpaid amounts and credits stay attached to their own month instead of offsetting each other. */
+export function getReimbursementBalancesAcrossMonths(months: BudgetMonth[]): ReimbursementBalance[] {
+  const balances = new Map<string, ReimbursementBalance>();
+  getMonthlyReimbursementBalances(months).forEach((monthly) => {
+    const key = monthly.name.trim().toLocaleLowerCase();
+    const group = balances.get(key) ?? {
+      name: monthly.name.trim(), owedCents: 0, receivedCents: 0, remainingCents: 0, creditCents: 0,
+    };
+    group.owedCents += monthly.owedCents;
+    group.receivedCents += monthly.receivedCents;
+    group.remainingCents += monthly.remainingCents;
+    group.creditCents += monthly.creditCents;
+    balances.set(key, group);
+  });
+  return [...balances.values()].sort((first, second) => second.remainingCents - first.remainingCents);
+}
+
+export function getReimbursementItemsAcrossMonths(months: BudgetMonth[], personName: string): ReimbursementItem[] {
+  return months.flatMap((month) => {
+    const invoices = month.creditCardInvoices ?? [];
+    const transactions = invoices.flatMap((invoice) => invoice.transactions);
+    const transactionCardIds = new Map(invoices.flatMap((invoice) => (
+      invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)
+    )));
+    return getReimbursementItemsForPerson(personName, transactions, month.bills, transactionCardIds)
+      .map((item) => ({ ...item, periodLabel: `${month.name} ${month.year}` }));
+  });
 }
 
 /** Strict date-only ISO, with the same real-calendar validation as expense dates. */

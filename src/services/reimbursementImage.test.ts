@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CreditCardTransaction } from '../types';
-import { createReimbursementPng, getReimbursementImageSummary } from './reimbursementImage';
+import type { BudgetMonth, CreditCardTransaction } from '../types';
+import { createReimbursementPng, getReimbursementImageSummary, getReimbursementImageSummaryAcrossMonths } from './reimbursementImage';
 
 function transaction(overrides: Partial<CreditCardTransaction>): CreditCardTransaction {
   return {
@@ -83,6 +83,71 @@ describe('resumo de cobrança para imagem', () => {
     try {
       await createReimbursementPng(summary, 'pt-BR');
       expect(renderedText).toContain('10/10 · Parcela 3/12');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('shows cross-month debt and credit separately instead of netting receipts across months', async () => {
+    const months: BudgetMonth[] = [
+      {
+        id: 'january',
+        name: 'January',
+        year: 2026,
+        income: 0,
+        bills: [],
+        creditCardInvoices: [{
+          id: 'january-invoice',
+          month: 'January',
+          year: 2026,
+          transactions: [transaction({
+            owner: 'THIRD_PARTY',
+            thirdPartyName: 'Ana',
+            thirdPartyShares: undefined,
+            amountCents: 10000,
+          })],
+        }],
+      },
+      {
+        id: 'february',
+        name: 'February',
+        year: 2026,
+        income: 0,
+        bills: [],
+        creditCardInvoices: [],
+        reimbursementReceipts: [{ id: 'february-receipt', personName: 'Ana', amountCents: 5000, date: '2026-02-10' }],
+      },
+    ];
+    const summary = getReimbursementImageSummaryAcrossMonths('Ana', 'Open balances by source month', months);
+    expect(summary.remainingCents).toBe(10000);
+    expect(summary.creditCents).toBe(5000);
+    expect(summary.sourceMonthBalances).toEqual([
+      { periodLabel: 'January 2026', remainingCents: 10000, creditCents: 0 },
+      { periodLabel: 'February 2026', remainingCents: 0, creditCents: 5000 },
+    ]);
+
+    const renderedText: string[] = [];
+    const context = {
+      fillRect: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 8 }),
+      fillText: (text: string) => renderedText.push(text),
+    } as unknown as CanvasRenderingContext2D;
+    const canvas = {
+      getContext: () => context,
+      toBlob: (callback: BlobCallback) => callback(new Blob()),
+    } as unknown as HTMLCanvasElement;
+    vi.stubGlobal('document', { createElement: () => canvas });
+
+    try {
+      await createReimbursementPng(summary, 'en');
+      expect(renderedText).toContain('Outstanding across months');
+      expect(renderedText).toContain('Credit in source months');
+      expect(renderedText).toContain('January 2026');
+      expect(renderedText).toContain('February 2026');
+      expect(renderedText).toContain('BALANCE BY SOURCE MONTH');
+      expect(renderedText.some((text) => text.startsWith('Still due:'))).toBe(true);
+      expect(renderedText.some((text) => text.startsWith('Credit balance:'))).toBe(true);
+      expect(renderedText).not.toContain('Already received');
     } finally {
       vi.unstubAllGlobals();
     }

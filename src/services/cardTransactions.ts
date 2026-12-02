@@ -1,4 +1,4 @@
-import type { Bill, CreditCardInvoice, CreditCardTransaction, ExpenseOwner, ThirdPartyShare } from '../types';
+import type { Bill, BudgetMonth, CreditCardInvoice, CreditCardTransaction, ExpenseOwner, ThirdPartyShare } from '../types';
 import type { DuplicateField, DuplicateMatch } from './transactionDuplicates';
 
 /** A tela tem que dizer com qual lançamento a linha bate, não só avisar "possível duplicado". */
@@ -35,11 +35,88 @@ export function isValidThirdPartyNames(names: string[]): boolean {
     && new Set(cleaned.map((name) => name.toLocaleLowerCase())).size === cleaned.length;
 }
 
+export function isValidThirdPartyAllocation(
+  totalCents: number,
+  names: string[],
+  shares: ThirdPartyShare[],
+): boolean {
+  if (!Number.isSafeInteger(totalCents) || totalCents <= 0
+    || !isValidThirdPartyNames(names) || !Array.isArray(shares) || shares.length !== names.length
+    || shares.some((share) => !share || typeof share.personName !== 'string')) return false;
+  const expectedNames = names.map((name) => name.trim().toLocaleLowerCase());
+  const actualNames = shares.map((share) => share.personName.trim().toLocaleLowerCase());
+  if (actualNames.some((name, index) => name !== expectedNames[index])) return false;
+  if (shares.some((share) => !Number.isSafeInteger(share.amountCents) || share.amountCents <= 0)) return false;
+  const sharedCents = shares.reduce((sum, share) => sum + share.amountCents, 0);
+  return Number.isSafeInteger(sharedCents) && sharedCents <= totalCents;
+}
+
+export function splitAmountByShares(
+  totalCents: number,
+  names: string[],
+  amountsCents: number[],
+): { personalAmountCents: number; thirdPartyShares: ThirdPartyShare[] } | undefined {
+  if (amountsCents.length !== names.length) return undefined;
+  const thirdPartyShares = names.map((personName, index) => ({
+    personName: personName.trim(),
+    amountCents: amountsCents[index],
+  }));
+  if (!isValidThirdPartyAllocation(totalCents, names, thirdPartyShares)) return undefined;
+  const sharedCents = thirdPartyShares.reduce((sum, share) => sum + share.amountCents, 0);
+  return { personalAmountCents: totalCents - sharedCents, thirdPartyShares };
+}
+
+/** Percentages use hundredths of a percent; whole-cent rounding stays with the titular. */
+export function splitAmountByPercentages(
+  totalCents: number,
+  names: string[],
+  percentagesHundredths: number[],
+): { personalAmountCents: number; thirdPartyShares: ThirdPartyShare[] } | undefined {
+  if (!Number.isSafeInteger(totalCents) || totalCents <= 0
+    || !isValidThirdPartyNames(names) || percentagesHundredths.length !== names.length
+    || percentagesHundredths.some((value) => !Number.isSafeInteger(value) || value <= 0 || value > 10000)) return undefined;
+  const percentageTotal = percentagesHundredths.reduce((sum, value) => sum + value, 0);
+  if (!Number.isSafeInteger(percentageTotal) || percentageTotal > 10000) return undefined;
+  const thirdPartyShares = names.map((personName, index) => ({
+    personName: personName.trim(),
+    amountCents: Number((BigInt(totalCents) * BigInt(percentagesHundredths[index])) / 10000n),
+  }));
+  if (!isValidThirdPartyAllocation(totalCents, names, thirdPartyShares)) return undefined;
+  const sharedCents = thirdPartyShares.reduce((sum, share) => sum + share.amountCents, 0);
+  return { personalAmountCents: totalCents - sharedCents, thirdPartyShares };
+}
+
+export function getKnownThirdPartyNames(months: BudgetMonth[]): string[] {
+  const names: string[] = [];
+  const add = (value: string | undefined) => {
+    const name = value?.trim();
+    if (!name || name.length > 120 || names.some((existing) => existing.toLocaleLowerCase() === name.toLocaleLowerCase())) return;
+    names.push(name);
+  };
+  months.forEach((month) => {
+    month.bills.forEach((bill) => {
+      bill.thirdPartyNames?.forEach(add);
+      bill.thirdPartyShares?.forEach((share) => add(share.personName));
+    });
+    month.creditCardInvoices?.forEach((invoice) => invoice.transactions.forEach((transaction) => {
+      add(transaction.thirdPartyName);
+      transaction.thirdPartyShares?.forEach((share) => add(share.personName));
+    }));
+    month.reimbursementReceipts?.forEach((receipt) => add(receipt.personName));
+  });
+  return names.sort((first, second) => first.localeCompare(second));
+}
+
 export function getBillThirdPartyShares(bill: Bill): ThirdPartyShare[] {
-  const names = bill.thirdPartyNames;
+  const names = bill.thirdPartyNames ?? bill.thirdPartyShares?.map((share) => share.personName);
+  const totalCents = amountToCents(bill.amount);
   if (!Array.isArray(names) || !names.every((name) => typeof name === 'string')
     || !isValidThirdPartyNames(names) || !Number.isFinite(bill.amount) || bill.amount <= 0) return [];
-  return splitAmountEqually(amountToCents(bill.amount), names).thirdPartyShares;
+  if (bill.thirdPartySplitMode === 'custom' && bill.thirdPartyShares
+    && isValidThirdPartyAllocation(totalCents, names, bill.thirdPartyShares)) {
+    return bill.thirdPartyShares.map((share) => ({ ...share, personName: share.personName.trim() }));
+  }
+  return splitAmountEqually(totalCents, names).thirdPartyShares;
 }
 
 export function getBillPersonalAmountCents(bill: Bill): number {
@@ -53,14 +130,14 @@ export function applyCardBillSplit(
   bill: Bill | undefined,
 ): CreditCardTransaction {
   const shares = bill ? getBillThirdPartyShares(bill) : [];
-  if (!bill || shares.length === 0 || !bill.thirdPartyNames) return transaction;
-  const allocation = splitAmountEqually(amountToCents(bill.amount), bill.thirdPartyNames);
+  if (!bill || shares.length === 0) return transaction;
   return {
     ...transaction,
     owner: 'SHARED',
-    personalAmountCents: allocation.personalAmountCents,
+    personalAmountCents: getBillPersonalAmountCents(bill),
     thirdPartyName: shares[0]?.personName,
     thirdPartyShares: shares,
+    thirdPartySplitMode: bill.thirdPartySplitMode ?? 'equal',
   };
 }
 

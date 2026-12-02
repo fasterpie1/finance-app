@@ -1,4 +1,4 @@
-import { BILL_CATEGORY_LABELS, type BillCategory, type CardTransactionType, type CategoryId, type ExpenseOwner } from '../types';
+import { BILL_CATEGORY_LABELS, type BillCategory, type CardTransactionType, type CategoryId, type ExpenseOwner, type ThirdPartyShare, type ThirdPartySplitMode } from '../types';
 import type { DuplicateMatch } from './transactionDuplicates';
 import { formatTransactionDay } from './cardTransactions';
 
@@ -18,6 +18,8 @@ export interface ExtractedPurchase {
   thirdPartyName?: string;
   /** Rascunho de participantes do rateio na revisão da importação. */
   thirdPartyNames?: string[];
+  thirdPartyShares?: ThirdPartyShare[];
+  thirdPartySplitMode?: ThirdPartySplitMode;
   duplicateMatch?: DuplicateMatch;
   /** O usuário confirmou que é outra compra, apesar de bater com algo já lançado. */
   duplicateConfirmed?: boolean;

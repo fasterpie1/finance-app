@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getCardCharges, getCardTotalWithPendingBillsCents, getMonthPlannedCents, getThirdPartyImpactForPersonCents, getThirdPartyTotalsCents, getUnimportedCardBills, isOnCreditCardBill, sortInvoiceTransactions, splitAmountEqually } from './cardTransactions';
-import type { Bill, CreditCardInvoice, CreditCardTransaction } from '../types';
+import { getBillPersonalAmountCents, getBillThirdPartyShares, getCardCharges, getCardTotalWithPendingBillsCents, getKnownThirdPartyNames, getMonthPlannedCents, getThirdPartyImpactForPersonCents, getThirdPartyTotalsCents, getUnimportedCardBills, isOnCreditCardBill, sortInvoiceTransactions, splitAmountByPercentages, splitAmountByShares, splitAmountEqually } from './cardTransactions';
+import type { Bill, BudgetMonth, CreditCardInvoice, CreditCardTransaction } from '../types';
 
 function tx(overrides: Partial<CreditCardTransaction>): CreditCardTransaction {
   return {
@@ -64,6 +64,54 @@ describe('terceiros agrupados por nome', () => {
       personalAmountCents: 334,
       thirdPartyShares: [{ personName: 'Ana', amountCents: 333 }, { personName: 'Bia', amountCents: 333 }],
     });
+  });
+
+  it('rateia valores personalizados e deixa o restante para o titular', () => {
+    const allocation = splitAmountByShares(1000, ['Ana', 'Bia'], [250, 333]);
+    expect(allocation).toEqual({
+      personalAmountCents: 417,
+      thirdPartyShares: [{ personName: 'Ana', amountCents: 250 }, { personName: 'Bia', amountCents: 333 }],
+    });
+    const sharedCents = allocation?.thirdPartyShares.reduce((sum, share) => sum + share.amountCents, 0) ?? 0;
+    expect((allocation?.personalAmountCents ?? 0) + sharedCents).toBe(1000);
+    expect(splitAmountByShares(1000, ['Ana', 'Bia'], [700, 301])).toBeUndefined();
+    expect(splitAmountByShares(1000, ['Ana', 'Bia'], [700, 0])).toBeUndefined();
+  });
+
+  it('converte percentuais com arredondamento previsível para a parte do titular', () => {
+    const allocation = splitAmountByPercentages(1000, ['Ana', 'Bia'], [3333, 3333]);
+    expect(allocation).toEqual({
+      personalAmountCents: 334,
+      thirdPartyShares: [{ personName: 'Ana', amountCents: 333 }, { personName: 'Bia', amountCents: 333 }],
+    });
+    expect(splitAmountByPercentages(1000, ['Ana', 'Bia'], [6000, 4001])).toBeUndefined();
+    expect(splitAmountByPercentages(1000, ['Ana'], [0])).toBeUndefined();
+  });
+
+  it('usa valores personalizados em contas e mantém compatibilidade com rateios antigos', () => {
+    const customized = cardBill({
+      amount: 100,
+      thirdPartyNames: ['Ana', 'Bia'],
+      thirdPartyShares: [{ personName: 'Ana', amountCents: 2500 }, { personName: 'Bia', amountCents: 3333 }],
+      thirdPartySplitMode: 'custom',
+    });
+    expect(getBillThirdPartyShares(customized)).toEqual(customized.thirdPartyShares);
+    expect(getBillPersonalAmountCents(customized)).toBe(4167);
+    expect(getBillThirdPartyShares(cardBill({ amount: 100, thirdPartyNames: ['Ana'] })))
+      .toEqual([{ personName: 'Ana', amountCents: 5000 }]);
+  });
+
+  it('sugere nomes presentes em rateios e recebimentos anteriores, ignorando repetidos', () => {
+    const month: BudgetMonth = {
+      id: 'm1', name: 'Outubro', year: 2026, income: 1000, bills: [
+        cardBill({ thirdPartyNames: [' Bia ', 'Ana'], thirdPartyShares: [{ personName: 'Bia', amountCents: 1 }] }),
+      ],
+      creditCardInvoices: [{ id: 'i1', month: 'Outubro', year: 2026, transactions: [
+        tx({ owner: 'THIRD_PARTY', thirdPartyName: 'ana' }),
+      ] }],
+      reimbursementReceipts: [{ id: 'r1', personName: 'Caio', amountCents: 1, date: '2026-10-01' }],
+    };
+    expect(getKnownThirdPartyNames([month])).toEqual(['Ana', 'Bia', 'Caio']);
   });
 
   it('mantém a soma da fatura distribuída entre mim e todas as pessoas', () => {

@@ -27,6 +27,7 @@ export type CategoryId = BillCategory | (string & Record<never, never>);
 export type CardPaymentMethod = 'credito' | 'debito_pix';
 export type CardTransactionType = 'PURCHASE' | 'INSTALLMENT' | 'REFUND' | 'PAYMENT' | 'FEE' | 'OTHER';
 export type ExpenseOwner = 'ME' | 'THIRD_PARTY' | 'SHARED' | 'UNCLASSIFIED';
+export type ThirdPartySplitMode = 'equal' | 'custom';
 
 export interface ThirdPartyShare {
   personName: string;
@@ -46,6 +47,7 @@ export interface CreditCardTransaction {
   personalAmountCents?: number;
   thirdPartyName?: string;
   thirdPartyShares?: ThirdPartyShare[];
+  thirdPartySplitMode?: ThirdPartySplitMode;
   category?: CategoryId;
   installmentCurrent?: number;
   installmentTotal?: number;
@@ -141,6 +143,9 @@ export interface Bill {
   cardPaymentMethod?: CardPaymentMethod;
   /** Pessoas que dividem esta conta igualmente com o titular. */
   thirdPartyNames?: string[];
+  /** Partes personalizadas dos terceiros; ausente significa divisão igual legada. */
+  thirdPartyShares?: ThirdPartyShare[];
+  thirdPartySplitMode?: ThirdPartySplitMode;
   /** Cartão em que a conta lançada à mão vence. Sem ele, herda o único cartão cadastrado. */
   cardId?: string;
   /** Competência em que a compra foi realizada; a conta pode vencer no mês seguinte. */

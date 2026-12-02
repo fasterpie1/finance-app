@@ -4,11 +4,12 @@ import {
   type CreditCardInvoice,
   type CreditCardTransaction,
   type ExpenseOwner,
-  formatMonthFull,
+  type ThirdPartyShare,
+  type ThirdPartySplitMode,
   getMonthIndex,
 } from '../types';
 import { type CreditCardPurchase, type MonthInfo } from '../store/useDashboard';
-import { amountToCents, centsToAmount, describeDuplicateMatch, formatTransactionDay, getCardCharges, getCardTotalWithPendingBillsCents, getInvoiceTotalCents, getOwnerLabel, getThirdPartyShares, getTransactionDay, isValidThirdPartyNames, setTransactionDay, sortInvoiceTransactions, splitAmountEqually } from '../services/cardTransactions';
+import { amountToCents, centsToAmount, describeDuplicateMatch, formatTransactionDay, getCardCharges, getCardTotalWithPendingBillsCents, getInvoiceTotalCents, getKnownThirdPartyNames, getOwnerLabel, getThirdPartyShares, getTransactionDay, isValidThirdPartyAllocation, isValidThirdPartyNames, setTransactionDay, sortInvoiceTransactions, splitAmountByShares, splitAmountEqually } from '../services/cardTransactions';
 import { findDuplicateTransaction } from '../services/transactionDuplicates';
 import { getCardDueDay, getInvoiceCardLabel, getPaymentCardLabel, groupInvoicesByCard, type PaymentCard, resolveBillCardId } from '../services/paymentCards';
 import { BillRow } from './BillRow';
@@ -24,7 +25,7 @@ import type { BudgetMonth, ReimbursementReceipt } from '../types';
 import { ReimbursementPanel } from './ReimbursementPanel';
 import { RecurringChargesNotice } from './RecurringChargesNotice';
 import type { MissingCharge, RecurringCharge } from '../services/recurringCharges';
-import { getReimbursementBalances } from '../services/reimbursements';
+import { getReimbursementBalancesAcrossMonths } from '../services/reimbursements';
 import { SharedSplitEditor } from './SharedSplitEditor';
 
 interface Props {
@@ -37,8 +38,7 @@ interface Props {
   monthBills: Bill[];
   allMonths: BudgetMonth[];
   selectedMonthId: string;
-  reimbursementReceipts: ReimbursementReceipt[];
-  onAddReimbursement: (receipt: Omit<ReimbursementReceipt, 'id'>) => void;
+  onAddReimbursement: (receipt: Omit<ReimbursementReceipt, 'id'>, monthId: string) => void;
   onRemoveReimbursement: (receiptId: string) => void;
   onReclassifyRecurring: (charge: RecurringCharge) => void;
   onRepeatCharge: (charge: MissingCharge) => void;
@@ -290,6 +290,8 @@ interface InvoiceTransactionsProps {
   selectedMonthName: string;
   selectedMonthYear: number;
   monthBills: Bill[];
+  allMonths: BudgetMonth[];
+  knownThirdPartyNames: string[];
   /** Cada barra vem como bloco retrátil: fechado, a lista de compras não empurra o resto da tela. */
   bars?: InvoiceBar[];
   /** A conta lançada à mão precisa poder trocar de cartão sem sair da fatura. */
@@ -299,13 +301,12 @@ interface InvoiceTransactionsProps {
   onTogglePaid: (id: string) => void;
   onSaveBill: (bill: Bill) => void;
   onDeleteBill: (id: string) => void;
-  reimbursementReceipts: ReimbursementReceipt[];
-  onAddReimbursement: (receipt: Omit<ReimbursementReceipt, 'id'>) => void;
+  onAddReimbursement: (receipt: Omit<ReimbursementReceipt, 'id'>, monthId: string) => void;
   onRemoveReimbursement: (receiptId: string) => void;
   hideValues?: boolean;
 }
 
-function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, monthBills, bars, paymentCards, userId, onUpdate, onTogglePaid, onSaveBill, onDeleteBill, reimbursementReceipts, onAddReimbursement, onRemoveReimbursement, hideValues }: InvoiceTransactionsProps) {
+function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, monthBills, allMonths, knownThirdPartyNames, bars, paymentCards, userId, onUpdate, onTogglePaid, onSaveBill, onDeleteBill, onAddReimbursement, onRemoveReimbursement, hideValues }: InvoiceTransactionsProps) {
   const { formatMoney, typeLabel, categoryColor, t, locale } = usePreferences();
   const ownerOptions = getOwnerOptions(t);
   const [filter, setFilter] = useState<OwnerFilter>('ALL');
@@ -316,9 +317,6 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
   const dragRef = useRef({ active: false, startX: 0, scrollLeft: 0 });
   const { toggle, isExpanded } = useCollapsedCardGroups();
   const allTransactions = invoices.flatMap((invoice) => invoice.transactions);
-  const transactionCardIds = new Map(invoices.flatMap((invoice) => (
-    invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)
-  )));
   // Resumo e chips valem para o mês inteiro: por cartão só muda a lista que fica dentro do bloco.
   const charges = getCardCharges(invoices, monthBills);
   // O "Eu" traz o compartilhado junto: a parte pessoal dele também é minha.
@@ -366,8 +364,8 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
   const ownerChips: OwnerChip[] = [
     { value: 'ME', label: t('me'), cents: charges.personalCents },
     { value: 'THIRD_PARTY', label: t('thirdParty'), cents: charges.thirdPartyCents },
-    ...getReimbursementBalances(allTransactions, reimbursementReceipts, monthBills, transactionCardIds).map((group): OwnerChip => ({
-      value: `person:${group.name}`, label: group.name, cents: group.owedCents,
+    ...getReimbursementBalancesAcrossMonths(allMonths).map((group): OwnerChip => ({
+      value: `person:${group.name}`, label: group.name, cents: group.remainingCents,
     })),
     { value: 'SHARED', label: t('shared'), cents: charges.sharedCents },
     { value: 'ALL', label: t('all'), cents: charges.totalCents },
@@ -422,12 +420,20 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
                   <SharedSplitEditor
                     totalCents={transaction.amountCents}
                     names={splitDrafts[transaction.id] ?? getThirdPartyShares(transaction).map((share) => share.personName)}
-                    onChange={(names) => {
+                    shares={transaction.thirdPartyShares}
+                    splitMode={transaction.thirdPartySplitMode ?? 'equal'}
+                    knownNames={knownThirdPartyNames}
+                    onChange={(names, shares, mode = 'equal') => {
                       setSplitDrafts((current) => ({ ...current, [transaction.id]: names }));
                       if (!isValidThirdPartyNames(names)) return;
-                      const allocation = splitAmountEqually(transaction.amountCents, names);
+                      const allocation = mode === 'custom' && shares
+                        ? splitAmountByShares(transaction.amountCents, names, shares.map((share) => share.amountCents))
+                        : mode === 'equal' ? splitAmountEqually(transaction.amountCents, names) : undefined;
+                      if (!allocation || (mode === 'custom'
+                        && !isValidThirdPartyAllocation(transaction.amountCents, names, allocation.thirdPartyShares))) return;
                       updateTransaction(transaction.id, {
                         ...allocation,
+                        thirdPartySplitMode: mode,
                         thirdPartyName: allocation.thirdPartyShares[0]?.personName,
                       });
                     }}
@@ -452,7 +458,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
         </div>
       ))}
       {bills.map((bill) => (
-        <BillRow key={`legacy-card-bill-${bill.id}`} bill={bill} onTogglePaid={() => onTogglePaid(bill.id)} onSave={onSaveBill} onDelete={() => onDeleteBill(bill.id)} hideValues={hideValues} paymentCards={paymentCards} userId={userId} showPaidToggle={false} />
+        <BillRow key={`legacy-card-bill-${bill.id}`} bill={bill} onTogglePaid={() => onTogglePaid(bill.id)} onSave={onSaveBill} onDelete={() => onDeleteBill(bill.id)} hideValues={hideValues} paymentCards={paymentCards} userId={userId} knownThirdPartyNames={knownThirdPartyNames} showPaidToggle={false} />
       ))}
     </div>
   );
@@ -530,7 +536,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
         })}
       </div>
       {filter.startsWith('person:') && (
-        <ReimbursementPanel key={filter} personName={filter.slice('person:'.length)} periodLabel={formatMonthFull(selectedMonthName, selectedMonthYear, locale)} transactions={allTransactions} bills={monthBills} transactionCardIds={transactionCardIds} receipts={reimbursementReceipts} hideValues={hideValues} onAdd={onAddReimbursement} onRemove={onRemoveReimbursement} />
+        <ReimbursementPanel key={filter} personName={filter.slice('person:'.length)} periodLabel={locale === 'en' ? 'Open balances by month' : 'Saldos em aberto por mês'} months={allMonths} selectedMonthId={allMonths.find((month) => month.name === selectedMonthName && month.year === selectedMonthYear)?.id ?? ''} hideValues={hideValues} onAdd={onAddReimbursement} onRemove={onRemoveReimbursement} />
       )}
       {!grouped && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: -6 }}>
@@ -582,7 +588,7 @@ export const CreditCardView: React.FC<Props> = ({
   userId, selectedMonthName, selectedMonthYear, creditCardInvoices, debitPixBills, linkedFixedBills, monthBills, allMonths,
   onTogglePaid, onSaveBill, onDeleteBill, onAddPurchase, onAddPurchasesBatch, onImportInvoice, onUpdateInvoice, onClassifyTransactions, getAffectedMonths, onPayCreditCard, onUnpayCreditCard, creditCardDueDay, onUpdateCreditCardDueDay, hideValues,
   invoiceCalendarEventId, invoiceCalendarEventIds, onInvoiceCalendarReminder, invoiceCalendarReminderLoading, paymentCards,
-  selectedMonthId, reimbursementReceipts, onAddReimbursement, onRemoveReimbursement, onReclassifyRecurring, onRepeatCharge,
+  selectedMonthId, onAddReimbursement, onRemoveReimbursement, onReclassifyRecurring, onRepeatCharge,
 }) => {
   const { formatMoney, formatMonthShort, parseAmount, t } = usePreferences();
   const [name, setName] = useState('');
@@ -593,6 +599,8 @@ export const CreditCardView: React.FC<Props> = ({
   const [owner, setOwner] = useState<ExpenseOwner>('ME');
   const [thirdPartyName, setThirdPartyName] = useState('');
   const [sharedPeople, setSharedPeople] = useState<string[]>(['']);
+  const [sharedShares, setSharedShares] = useState<ThirdPartyShare[] | undefined>();
+  const [sharedSplitMode, setSharedSplitMode] = useState<ThirdPartySplitMode>('equal');
   const [purchaseDay, setPurchaseDay] = useState(() => {
     const today = new Date();
     const isCurrentMonth = selectedMonthYear === today.getFullYear() && getMonthIndex(selectedMonthName) === today.getMonth();
@@ -747,15 +755,21 @@ export const CreditCardView: React.FC<Props> = ({
     const amountCents = Math.round(parsedAmount * 100);
     const purchaseOwner = paymentMethod === 'debito_pix' && owner === 'THIRD_PARTY' ? 'ME' : owner;
     if (purchaseOwner === 'SHARED' && !isValidThirdPartyNames(sharedPeople)) return;
-    const allocation = purchaseOwner === 'SHARED' ? splitAmountEqually(amountCents, sharedPeople) : undefined;
+    const allocation = purchaseOwner !== 'SHARED' ? undefined
+      : sharedSplitMode === 'custom' && sharedShares
+        ? splitAmountByShares(amountCents, sharedPeople, sharedShares.map((share) => share.amountCents))
+        : sharedSplitMode === 'equal' ? splitAmountEqually(amountCents, sharedPeople) : undefined;
+    if (purchaseOwner === 'SHARED' && (!allocation || (sharedSplitMode === 'custom'
+      && !isValidThirdPartyAllocation(amountCents, sharedPeople, allocation.thirdPartyShares)))) return;
     const targetCard = paymentCards.find((card) => card.id === cardId);
-    onAddPurchase({ name: trimmed, amount: parsedAmount, category, dueDay: parseInt(purchaseDay) || undefined, installmentCurrent: paymentMethod === 'debito_pix' ? 1 : c, installmentTotal: paymentMethod === 'debito_pix' ? 1 : installmentTotalValue, paymentMethod, owner: purchaseOwner, personalAmountCents: allocation?.personalAmountCents, thirdPartyShares: allocation?.thirdPartyShares, thirdPartyName: purchaseOwner === 'THIRD_PARTY' ? thirdPartyName.trim() || undefined : allocation?.thirdPartyShares[0]?.personName, cardId: paymentMethod === 'debito_pix' ? undefined : targetCard?.id, cardLabel: paymentMethod === 'debito_pix' || !targetCard ? undefined : getPaymentCardLabel(targetCard) });
+    onAddPurchase({ name: trimmed, amount: parsedAmount, category, dueDay: parseInt(purchaseDay) || undefined, installmentCurrent: paymentMethod === 'debito_pix' ? 1 : c, installmentTotal: paymentMethod === 'debito_pix' ? 1 : installmentTotalValue, paymentMethod, owner: purchaseOwner, personalAmountCents: allocation?.personalAmountCents, thirdPartyShares: allocation?.thirdPartyShares, thirdPartySplitMode: purchaseOwner === 'SHARED' ? sharedSplitMode : undefined, thirdPartyName: purchaseOwner === 'THIRD_PARTY' ? thirdPartyName.trim() || undefined : allocation?.thirdPartyShares[0]?.personName, cardId: paymentMethod === 'debito_pix' ? undefined : targetCard?.id, cardLabel: paymentMethod === 'debito_pix' || !targetCard ? undefined : getPaymentCardLabel(targetCard) });
     // O formulário limpa sozinho, então sem esta linha o usuário não tem como saber se entrou.
     setLastLaunched(`${trimmed} · ${formatMoney(parsedAmount)}${affected.length > 1 ? ` · ${t('launchMultiMonth', { count: affected.length })}` : ''}`);
-    setName(''); setAmount(''); setCurInstallment('1'); setTotalInstallment('1'); setPaymentMethod('credito'); setOwner('ME'); setSharedPeople(['']); setThirdPartyName('');
+    setName(''); setAmount(''); setCurInstallment('1'); setTotalInstallment('1'); setPaymentMethod('credito'); setOwner('ME'); setSharedPeople(['']); setSharedShares(undefined); setSharedSplitMode('equal'); setThirdPartyName('');
   };
 
   const masked = '••••';
+  const knownThirdPartyNames = getKnownThirdPartyNames(allMonths);
   const debitPixCents = debitPixBills.reduce((sum, bill) => sum + amountToCents(bill.amount), 0);
   const moneyTabs: Array<{ key: CardSection; label: string; cents: number; count: number }> = [
     { key: 'fatura', label: t('myInvoiceShare'), cents: charges.personalCents, count: monthlyLaunchmentCount },
@@ -871,7 +885,20 @@ export const CreditCardView: React.FC<Props> = ({
               <option value="SHARED">{t('shared')}</option>
             </select></div>
             {paymentMethod === 'credito' && owner === 'THIRD_PARTY' && <div><label style={labelStyle}>{t('thirdPartyOptional')}</label><input style={fieldStyle} placeholder={t('personNamePlaceholder')} value={thirdPartyName} onChange={(e) => setThirdPartyName(e.target.value)} /></div>}
-            {owner === 'SHARED' && <SharedSplitEditor totalCents={Math.round(parseAmount(amount) * 100)} names={sharedPeople} onChange={setSharedPeople} />}
+            {owner === 'SHARED' && (
+              <SharedSplitEditor
+                totalCents={Math.round(parseAmount(amount) * 100)}
+                names={sharedPeople}
+                shares={sharedShares}
+                splitMode={sharedSplitMode}
+                knownNames={knownThirdPartyNames}
+                onChange={(names, shares, mode) => {
+                  setSharedPeople(names);
+                  setSharedShares(shares);
+                  if (mode) setSharedSplitMode(mode);
+                }}
+              />
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, opacity: paymentMethod === 'debito_pix' ? 0.45 : 1 }}>
               <div><label style={labelStyle}>{t('installmentAmount')}</label><input style={fieldStyle} inputMode="decimal" pattern="[0-9.,]*" placeholder="211,00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} /></div>
               <div><label style={labelStyle}>{t('currentInstallment')}</label><input disabled={paymentMethod === 'debito_pix'} style={fieldStyle} inputMode="numeric" pattern="[0-9]*" value={paymentMethod === 'debito_pix' ? '1' : curInstallment} onChange={(e) => setCurInstallment(e.target.value.replace(/[^0-9]/g, ''))} /></div>
@@ -914,11 +941,12 @@ export const CreditCardView: React.FC<Props> = ({
       )}
 
       {section === 'importar' && (
-        <StatementImportPanel userId={userId} month={selectedMonthName} year={selectedMonthYear} paymentCards={paymentCards} existingTransactions={creditCardInvoices.flatMap((invoice) => invoice.transactions)} onImport={onImportInvoice} onImportExpenses={(expenses) => onAddPurchasesBatch(expenses.map((expense) => {
+        <StatementImportPanel userId={userId} month={selectedMonthName} year={selectedMonthYear} paymentCards={paymentCards} knownThirdPartyNames={knownThirdPartyNames} existingTransactions={creditCardInvoices.flatMap((invoice) => invoice.transactions)} onImport={onImportInvoice} onImportExpenses={(expenses) => onAddPurchasesBatch(expenses.map((expense) => {
           const amountCents = Math.round(expense.amount * 100);
-          const allocation = expense.owner === 'SHARED'
-            ? splitAmountEqually(amountCents, expense.thirdPartyNames ?? [])
-            : undefined;
+          const allocation = expense.owner !== 'SHARED' ? undefined
+            : expense.thirdPartySplitMode === 'custom' && expense.thirdPartyShares
+              ? splitAmountByShares(amountCents, expense.thirdPartyNames ?? [], expense.thirdPartyShares.map((share) => share.amountCents))
+              : splitAmountEqually(amountCents, expense.thirdPartyNames ?? []);
           return {
             name: expense.name,
             amount: expense.amount,
@@ -930,6 +958,7 @@ export const CreditCardView: React.FC<Props> = ({
             owner: expense.owner ?? 'ME',
             personalAmountCents: allocation?.personalAmountCents,
             thirdPartyShares: allocation?.thirdPartyShares,
+            thirdPartySplitMode: expense.owner === 'SHARED' ? expense.thirdPartySplitMode ?? 'equal' : undefined,
             thirdPartyName: allocation?.thirdPartyShares[0]?.personName,
           };
         }))} onLaunched={() => selectSection('fatura')} />
@@ -948,7 +977,7 @@ export const CreditCardView: React.FC<Props> = ({
         />
       )}
       <RecurringChargesNotice months={allMonths} selectedMonthId={selectedMonthId} userId={userId} hideValues={hideValues} onReclassify={onReclassifyRecurring} onRepeat={onRepeatCharge} />
-      <InvoiceTransactions invoices={creditCardInvoices} selectedMonthName={selectedMonthName} selectedMonthYear={selectedMonthYear} monthBills={monthBills} bars={groupedBars ? invoiceBars : undefined} paymentCards={paymentCards} userId={userId} onUpdate={onUpdateInvoice} onTogglePaid={onTogglePaid} onSaveBill={onSaveBill} onDeleteBill={onDeleteBill} reimbursementReceipts={reimbursementReceipts} onAddReimbursement={onAddReimbursement} onRemoveReimbursement={onRemoveReimbursement} hideValues={hideValues} />
+      <InvoiceTransactions invoices={creditCardInvoices} selectedMonthName={selectedMonthName} selectedMonthYear={selectedMonthYear} monthBills={monthBills} allMonths={allMonths} knownThirdPartyNames={knownThirdPartyNames} bars={groupedBars ? invoiceBars : undefined} paymentCards={paymentCards} userId={userId} onUpdate={onUpdateInvoice} onTogglePaid={onTogglePaid} onSaveBill={onSaveBill} onDeleteBill={onDeleteBill} onAddReimbursement={onAddReimbursement} onRemoveReimbursement={onRemoveReimbursement} hideValues={hideValues} />
 
       {/* Contas fixas vinculadas ao cartão que já estão pagas na fatura do banco. */}
       {unlistedLinkedBills.length > 0 && (
@@ -958,7 +987,7 @@ export const CreditCardView: React.FC<Props> = ({
             <span className="theme-card-count" style={{ fontSize: 10, color: '#60a5fa', background: '#111520', border: '1px solid #1e2a3e', borderRadius: 4, padding: '1px 7px', fontWeight: 600 }}>{unlistedLinkedBills.length}</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {unlistedLinkedBills.map((bill) => (<BillRow key={bill.id} bill={bill} onTogglePaid={() => onTogglePaid(bill.id)} onSave={onSaveBill} onDelete={() => onDeleteBill(bill.id)} hideValues={hideValues} paymentCards={paymentCards} userId={userId} showPaidToggle={false} showSplitToggle />))}
+            {unlistedLinkedBills.map((bill) => (<BillRow key={bill.id} bill={bill} onTogglePaid={() => onTogglePaid(bill.id)} onSave={onSaveBill} onDelete={() => onDeleteBill(bill.id)} hideValues={hideValues} paymentCards={paymentCards} userId={userId} knownThirdPartyNames={knownThirdPartyNames} showPaidToggle={false} showSplitToggle />))}
           </div>
           <div className="theme-muted-text" style={{ fontSize: 11, marginTop: 8, paddingLeft: 4 }}>{t('linkedFixedNote')}</div>
         </div>
@@ -979,7 +1008,7 @@ export const CreditCardView: React.FC<Props> = ({
             </div>
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {debitPixBills.map((bill) => (<BillRow key={bill.id} bill={bill} onTogglePaid={() => onTogglePaid(bill.id)} onSave={onSaveBill} onDelete={() => onDeleteBill(bill.id)} hideValues={hideValues} showPaidToggle={false} showSplitToggle />))}
+            {debitPixBills.map((bill) => (<BillRow key={bill.id} bill={bill} onTogglePaid={() => onTogglePaid(bill.id)} onSave={onSaveBill} onDelete={() => onDeleteBill(bill.id)} hideValues={hideValues} knownThirdPartyNames={knownThirdPartyNames} showPaidToggle={false} showSplitToggle />))}
           </div>
         </div>
       )}

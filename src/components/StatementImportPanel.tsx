@@ -1,7 +1,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { getMonthIndex, type CategoryId } from '../types';
+import { getMonthIndex, type CategoryId, type ThirdPartyShare, type ThirdPartySplitMode } from '../types';
 import { type CreditCardInvoice, type CreditCardTransaction, type ExpenseOwner } from '../types';
-import { describeDuplicateMatch, getTransactionDay, isValidThirdPartyNames, setTransactionDay, splitAmountEqually } from '../services/cardTransactions';
+import { describeDuplicateMatch, getTransactionDay, isValidThirdPartyAllocation, isValidThirdPartyNames, setTransactionDay, splitAmountByShares, splitAmountEqually } from '../services/cardTransactions';
 import {
   type ExpenseMethod,
   type ExtractedPurchase,
@@ -28,6 +28,8 @@ export interface ImportedExpense {
   method: ExpenseMethod;
   owner?: ExpenseOwner;
   thirdPartyNames?: string[];
+  thirdPartyShares?: ThirdPartyShare[];
+  thirdPartySplitMode?: ThirdPartySplitMode;
 }
 
 interface Props {
@@ -45,6 +47,7 @@ interface Props {
   existingTransactions: CreditCardTransaction[];
   /** Cartões desta conta; a lista é preenchida aqui mesmo, na hora de escolher o cartão. */
   paymentCards: PaymentCard[];
+  knownThirdPartyNames?: string[];
 }
 
 export interface StatementImportPanelHandle {
@@ -65,7 +68,7 @@ const MAX_FILE_SIZE_MB = 20;
  *  cobrança). Esse texto não serve para o usuário final, então vira a mensagem traduzida. */
 const AI_LIMIT_ERROR = /request too large|output tokens per minute|otpm|rate limit|tokens per minute|try again in|upgrade to dev tier|service tier/i;
 
-export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props>(({ onImport, onImportExpenses, onLaunched, userId, month, year, existingTransactions, paymentCards }, ref) => {
+export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props>(({ onImport, onImportExpenses, onLaunched, userId, month, year, existingTransactions, paymentCards, knownThirdPartyNames = [] }, ref) => {
   const { locale, formatMoney, parseAmount, t } = usePreferences();
   const fileRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
@@ -185,8 +188,14 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       setError(t('importNothingSelected'));
       return;
     }
-    if (chosen.some((item) => item.owner === 'SHARED'
-      && !isValidThirdPartyNames(item.thirdPartyNames ?? (item.thirdPartyName ? [item.thirdPartyName] : [])))) {
+    if (chosen.some((item) => item.owner === 'SHARED' && (
+      !isValidThirdPartyNames(item.thirdPartyNames ?? (item.thirdPartyName ? [item.thirdPartyName] : []))
+      || (item.thirdPartySplitMode === 'custom' && !isValidThirdPartyAllocation(
+        Math.round(item.amount * 100),
+        item.thirdPartyNames ?? (item.thirdPartyName ? [item.thirdPartyName] : []),
+        item.thirdPartyShares ?? [],
+      ))
+    ))) {
       setError(locale === 'en'
         ? 'Add a distinct name for each person in every shared expense.'
         : 'Informe um nome diferente para cada pessoa em todas as despesas compartilhadas.');
@@ -204,6 +213,8 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
         thirdPartyNames: i.owner === 'SHARED'
           ? i.thirdPartyNames ?? (i.thirdPartyName ? [i.thirdPartyName] : [])
           : undefined,
+        thirdPartyShares: i.owner === 'SHARED' && i.thirdPartySplitMode === 'custom' ? i.thirdPartyShares : undefined,
+        thirdPartySplitMode: i.owner === 'SHARED' ? i.thirdPartySplitMode ?? 'equal' : undefined,
       })));
       clearReview();
       onLaunched?.({ ...launchedSummary, source: 'expense' });
@@ -214,9 +225,11 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
     // até a gravação, que precisa saber quais linhas podem passar da comparação com o mês.
     const transactions: CreditCardTransaction[] = chosen.map((i) => {
       const amountCents = Math.round(i.amount * 100);
-      const allocation = i.owner === 'SHARED'
-        ? splitAmountEqually(amountCents, i.thirdPartyNames ?? (i.thirdPartyName ? [i.thirdPartyName] : []))
-        : undefined;
+      const names = i.thirdPartyNames ?? (i.thirdPartyName ? [i.thirdPartyName] : []);
+      const allocation = i.owner !== 'SHARED' ? undefined
+        : i.thirdPartySplitMode === 'custom' && i.thirdPartyShares
+          ? splitAmountByShares(amountCents, names, i.thirdPartyShares.map((share) => share.amountCents))
+          : splitAmountEqually(amountCents, names);
       return {
         id: i.id,
         invoiceId: '',
@@ -226,6 +239,7 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
         owner: i.owner,
         personalAmountCents: allocation?.personalAmountCents,
         thirdPartyShares: allocation?.thirdPartyShares,
+        thirdPartySplitMode: i.owner === 'SHARED' ? i.thirdPartySplitMode ?? 'equal' : undefined,
         thirdPartyName: i.owner === 'THIRD_PARTY'
           ? i.thirdPartyName?.trim() || undefined
           : allocation?.thirdPartyShares[0]?.personName,
@@ -493,7 +507,14 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
                         <SharedSplitEditor
                           totalCents={Math.round(item.amount * 100)}
                           names={item.thirdPartyNames ?? (item.thirdPartyName ? [item.thirdPartyName] : [''])}
-                          onChange={(thirdPartyNames) => updateItem(item.id, { thirdPartyNames })}
+                          shares={item.thirdPartyShares}
+                          splitMode={item.thirdPartySplitMode ?? 'equal'}
+                          knownNames={knownThirdPartyNames}
+                          onChange={(thirdPartyNames, thirdPartyShares, thirdPartySplitMode) => updateItem(item.id, {
+                            thirdPartyNames,
+                            thirdPartyShares: thirdPartySplitMode === 'custom' ? thirdPartyShares : undefined,
+                            thirdPartySplitMode,
+                          })}
                         />
                       </div>
                     )}

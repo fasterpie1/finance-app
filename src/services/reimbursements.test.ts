@@ -3,7 +3,7 @@ import { isValidElement, type ChangeEvent, type CSSProperties, type FormEvent, t
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Bill, BudgetMonth, CreditCardTransaction, ReimbursementReceipt } from '../types';
 import { getCardCharges, getMonthPlannedCents, getThirdPartyTotalsCents } from './cardTransactions';
-import { addReimbursementReceipt, getReimbursementBalances, getReimbursementItemsForPerson, isValidReimbursementDate, removeReimbursementReceipt } from './reimbursements';
+import { addReimbursementReceipt, getMonthlyReimbursementBalances, getReimbursementBalances, getReimbursementBalancesAcrossMonths, getReimbursementItemsAcrossMonths, getReimbursementItemsForPerson, isValidReimbursementDate, removeReimbursementReceipt } from './reimbursements';
 import { getReimbursementImageSummary } from './reimbursementImage';
 import { ReimbursementPanel, type ReimbursementPanelProps } from '../components/ReimbursementPanel';
 
@@ -163,6 +163,45 @@ describe('getReimbursementBalances', () => {
   });
 });
 
+describe('saldos de rateio entre meses', () => {
+  it('carrega somente o saldo pendente de cada mês sem compensar créditos entre meses', () => {
+    const january = month({
+      id: 'jan', name: 'Janeiro',
+      reimbursementReceipts: [receipt({ id: 'jan-receipt', amountCents: 8000 })],
+    });
+    const february = month({
+      id: 'feb', name: 'Fevereiro',
+      reimbursementReceipts: [receipt({ id: 'feb-receipt', amountCents: 15000 })],
+    });
+
+    expect(getMonthlyReimbursementBalances([january, february]).map(({ periodLabel, remainingCents, creditCents }) => (
+      { periodLabel, remainingCents, creditCents }
+    ))).toEqual([
+      { periodLabel: 'Janeiro 2026', remainingCents: 2000, creditCents: 0 },
+      { periodLabel: 'Fevereiro 2026', remainingCents: 0, creditCents: 5000 },
+    ]);
+    expect(getReimbursementBalancesAcrossMonths([january, february])).toEqual([
+      { name: 'Pessoa Teste', owedCents: 20000, receivedCents: 23000, remainingCents: 2000, creditCents: 5000 },
+    ]);
+  });
+
+  it('mantém o mês de origem nos itens consolidados para a imagem de cobrança', () => {
+    const months = [
+      month({ id: 'jan', name: 'Janeiro' }),
+      month({ id: 'feb', name: 'Fevereiro', creditCardInvoices: [{
+        id: 'feb-invoice', month: 'Fevereiro', year: 2026,
+        transactions: [tx({ id: 'feb-tx', merchant: 'COMPRA DE FEVEREIRO' })],
+      }] }),
+    ];
+    expect(getReimbursementItemsAcrossMonths(months, 'Pessoa Teste').map(({ merchant, periodLabel }) => (
+      { merchant, periodLabel }
+    ))).toEqual([
+      { merchant: 'LOJA FICTÍCIA', periodLabel: 'Janeiro 2026' },
+      { merchant: 'COMPRA DE FEVEREIRO', periodLabel: 'Fevereiro 2026' },
+    ]);
+  });
+});
+
 describe('addReimbursementReceipt', () => {
   it('accepts successive partial receipts and an exact settlement in cents', () => {
     const original = freeze(month({ creditCardInvoices: [{ id: 'invoice-test', month: 'Outubro', year: 2026,
@@ -304,6 +343,7 @@ describe('removeReimbursementReceipt and financial invariants', () => {
 type ElementProps = {
   children?: ReactNode; type?: string; id?: string; role?: string; value?: string; hidden?: boolean;
   disabled?: boolean; 'aria-label'?: string; 'aria-invalid'?: boolean; 'aria-expanded'?: boolean; 'aria-describedby'?: string;
+  className?: string;
   style?: CSSProperties;
   onClick?: () => void; onChange?: (event: ChangeEvent<HTMLInputElement>) => void; onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
 };
@@ -319,8 +359,14 @@ function textOf(node: ReactNode): string {
   return isValidElement<ElementProps>(node) ? textOf(node.props.children) : '';
 }
 function panel(initial: Partial<ReimbursementPanelProps> = {}) {
-  let props: ReimbursementPanelProps = { personName: ' Pessoa Teste ', transactions: [tx()], receipts: [],
-    onAdd: vi.fn(), onRemove: vi.fn(), ...initial };
+  let props: ReimbursementPanelProps = {
+    personName: ' Pessoa Teste ',
+    months: [month()],
+    selectedMonthId: 'month-test',
+    onAdd: vi.fn(),
+    onRemove: vi.fn(),
+    ...initial,
+  };
   let tree: ReactNode;
   let previousKey: string | null = null;
   const render = (changes: Partial<ReimbursementPanelProps> = {}) => {
@@ -340,8 +386,13 @@ function panel(initial: Partial<ReimbursementPanelProps> = {}) {
   const button = (label: string) => find((node) => node.type === 'button' && textOf(node.props.children) === label);
   const click = (label: string) => { button(label).props.onClick!(); render(); };
   const input = (suffix: string) => find((node) => node.type === 'input' && node.props.id?.endsWith(suffix) === true);
+  const select = (suffix: string) => find((node) => node.type === 'select' && node.props.id?.endsWith(suffix) === true);
   const change = (suffix: string, value: string) => {
     input(suffix).props.onChange!({ target: { value } } as ChangeEvent<HTMLInputElement>);
+    render();
+  };
+  const changeSelect = (suffix: string, value: string) => {
+    select(suffix).props.onChange!({ target: { value } } as ChangeEvent<HTMLInputElement>);
     render();
   };
   const submit = () => {
@@ -349,15 +400,15 @@ function panel(initial: Partial<ReimbursementPanelProps> = {}) {
     render();
   };
   render();
-  return { render, button, click, input, change, submit, nodes: () => elements(tree), text: () => textOf(tree), props: () => props };
+  return { render, button, click, input, select, change, changeSelect, submit, nodes: () => elements(tree), text: () => textOf(tree), props: () => props };
 }
 
 describe('ReimbursementPanel local interactions and privacy', () => {
   it('is absent without a selected person; starts with no form or history rows and no callbacks', () => {
     const view = panel({ personName: '  ' });
     expect(view.nodes()).toEqual([]);
-    view.render({ personName: 'Pessoa Teste', receipts: [receipt()] });
-    expect(view.nodes().some((node) => node.type === 'form' || node.type === 'li')).toBe(false);
+    view.render({ personName: 'Pessoa Teste', months: [month({ reimbursementReceipts: [receipt()] })] });
+    expect(view.nodes().some((node) => node.type === 'form' || node.props.className === 'spending-list-row')).toBe(false);
     expect(view.button('Histórico').props['aria-expanded']).toBe(false);
     expect(view.props().onAdd).not.toHaveBeenCalled();
     expect(view.props().onRemove).not.toHaveBeenCalled();
@@ -375,7 +426,7 @@ describe('ReimbursementPanel local interactions and privacy', () => {
       expect(view.input('-amount').props['aria-invalid']).toBe(false);
       expect(view.nodes().some((node) => node.props.role === 'alert' && node.props.id === view.input('-amount').props['aria-describedby'])).toBe(false);
 
-      const partial = panel({ receipts: [receipt({ amountCents: 3000 })] });
+      const partial = panel({ months: [month({ reimbursementReceipts: [receipt({ amountCents: 3000 })] })] });
       partial.click('Registrar recebimento');
       expect(partial.input('-amount').props.value).toBe('70,00');
     } finally { vi.useRealTimers(); }
@@ -389,7 +440,10 @@ describe('ReimbursementPanel local interactions and privacy', () => {
       view.change('-date', '2024-02-29');
       expect(view.button('Salvar').props.disabled).toBe(false);
       view.submit();
-      expect(view.props().onAdd).toHaveBeenLastCalledWith({ personName: 'Pessoa Teste', amountCents: 29, date: '2024-02-29' });
+      expect(view.props().onAdd).toHaveBeenLastCalledWith(
+        { personName: 'Pessoa Teste', amountCents: 29, date: '2024-02-29' },
+        'month-test',
+      );
       expect(view.nodes().some((node) => node.type === 'form')).toBe(false);
     }
     view.click('Registrar recebimento');
@@ -398,6 +452,32 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     view.click('Cancelar');
     expect(view.props().onAdd).toHaveBeenCalledTimes(2);
     expect(view.props().onRemove).not.toHaveBeenCalled();
+  });
+
+  it('lets the user apply a receipt to another source month and caps it to that month balance', () => {
+    const october = month({
+      id: 'october',
+      creditCardInvoices: [{ id: 'october-invoice', month: 'Outubro', year: 2026, transactions: [tx()] }],
+    });
+    const september = month({
+      id: 'september',
+      name: 'Setembro',
+      creditCardInvoices: [{ id: 'september-invoice', month: 'Setembro', year: 2026, transactions: [tx({ amountCents: 4000 })] }],
+      reimbursementReceipts: [receipt({ id: 'september-receipt', amountCents: 1000 })],
+    });
+    const view = panel({ months: [october, september], selectedMonthId: 'october' });
+    view.click('Registrar recebimento');
+    expect(view.input('-amount').props.value).toBe('100,00');
+    view.changeSelect('-month', 'september');
+    expect(view.input('-amount').props.value).toBe('30,00');
+    view.change('-amount', '30.01');
+    expect(view.button('Salvar').props.disabled).toBe(true);
+    view.change('-amount', '30');
+    view.submit();
+    expect(view.props().onAdd).toHaveBeenCalledExactlyOnceWith(
+      { personName: 'Pessoa Teste', amountCents: 3000, date: expect.any(String) },
+      'september',
+    );
   });
 
   it.each(['0', '-1', 'Infinity', 'NaN', '1.2345', '1,2345', '1abc', '1,2,3', '100.01', '90071992547409999'])(
@@ -420,7 +500,7 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     expect(view.props().onAdd).not.toHaveBeenCalled();
     view.change('-date', '2026-10-15');
     expect(view.button('Salvar').props.disabled).toBe(false);
-    view.render({ receipts: [receipt()] });
+    view.render({ months: [month({ reimbursementReceipts: [receipt()] })] });
     expect(view.button('Salvar').props.disabled).toBe(true);
     view.submit();
     expect(view.props().onAdd).not.toHaveBeenCalled();
@@ -429,9 +509,9 @@ describe('ReimbursementPanel local interactions and privacy', () => {
   it('history filters by canonical person, remains immutable and undoes only by user click', () => {
     const receipts = freeze([receipt(), receipt({ id: 'other', personName: 'Outra Pessoa' }),
       receipt({ id: 'latest', personName: ' PESSOA TESTE ', date: '2026-10-16', amountCents: 100 })]);
-    const view = panel({ receipts });
+    const view = panel({ months: [month({ reimbursementReceipts: receipts })] });
     view.click('Histórico');
-    const rows = view.nodes().filter((node) => node.type === 'li');
+    const rows = view.nodes().filter((node) => node.props.className === 'spending-list-row');
     expect(rows).toHaveLength(2);
     expect(rows[0].key).toBe('latest');
     expect(view.props().onRemove).not.toHaveBeenCalled();
@@ -440,11 +520,14 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     expect(view.props().onRemove).toHaveBeenCalledExactlyOnceWith('latest');
     expect(receipts.map((entry) => entry.id)).toEqual(['receipt-test', 'other', 'latest']);
     view.click('Histórico');
-    expect(view.nodes().some((node) => node.type === 'li')).toBe(false);
+    expect(view.nodes().some((node) => node.props.className === 'spending-list-row')).toBe(false);
   });
 
   it('masks summary, excess credit and history in text/aria, does not call formatMoney or prefill balances', () => {
-    const view = panel({ transactions: [tx({ amountCents: 2000 })], receipts: [receipt({ amountCents: 2500 })], hideValues: true });
+    const view = panel({ months: [month({
+      creditCardInvoices: [{ id: 'invoice-test', month: 'Outubro', year: 2026, transactions: [tx({ amountCents: 2000 })] }],
+      reimbursementReceipts: [receipt({ amountCents: 2500 })],
+    })], hideValues: true });
     expect(view.text()).toContain('Crédito excedente: ••••');
     expect(view.button('Registrar recebimento').props.disabled).toBe(true);
     view.click('Histórico');
@@ -452,7 +535,7 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     expect(aria).toContain('••••');
     expect(view.text() + aria).not.toContain('MONEY:');
     expect(preferences.money).not.toHaveBeenCalled();
-    view.render({ transactions: [tx()], receipts: [] });
+    view.render({ months: [month()] });
     view.click('Registrar recebimento');
     expect(view.input('-amount').props.value).toBe('');
     expect(view.input('-amount').props.type).toBe('password');
@@ -465,22 +548,24 @@ describe('ReimbursementPanel local interactions and privacy', () => {
     expect(textOf(unpaidStatus?.props.children)).toBe('Pendente');
     expect(unpaidStatus?.props.style?.color).toBe('var(--spending-negative)');
 
-    const received = panel({ receipts: [receipt({ amountCents: 10000 })] });
+    const received = panel({ months: [month({ reimbursementReceipts: [receipt({ amountCents: 10000 })] })] });
     const receivedStatus = received.nodes().find((node) => node.props.role === 'status');
-    expect(textOf(receivedStatus?.props.children)).toBe('Recebido');
+    expect(textOf(receivedStatus?.props.children)).toBe('Em dia');
     expect(receivedStatus?.props.style?.color).toBe('var(--spending-positive)');
   });
 
   it('uses English local copy/preferences and resets draft/history on person change', () => {
     preferences.locale = 'en';
-    const view = panel({ receipts: [receipt()] });
-    expect(view.text()).toContain('Reimbursements');
+    const view = panel({ months: [month({ reimbursementReceipts: [receipt()] })] });
+    expect(view.text()).toContain('Shared expense settlement');
     expect(view.text()).toContain('MONEY:70.00');
     view.click('History');
     view.click('Record receipt');
     view.change('-amount', '1');
-    view.render({ personName: 'Outra Pessoa', transactions: [tx({ thirdPartyName: 'Outra Pessoa' })] });
-    expect(view.nodes().some((node) => node.type === 'form' || node.type === 'li')).toBe(false);
+    view.render({ personName: 'Outra Pessoa', months: [month({
+      creditCardInvoices: [{ id: 'invoice-test', month: 'Outubro', year: 2026, transactions: [tx({ thirdPartyName: 'Outra Pessoa' })] }],
+    })] });
+    expect(view.nodes().some((node) => node.type === 'form' || node.props.className === 'spending-list-row')).toBe(false);
     view.click('Record receipt');
     expect(view.input('-amount').props.value).toBe('100.00');
     expect(view.props().onAdd).not.toHaveBeenCalled();

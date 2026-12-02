@@ -1595,7 +1595,6 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             key={db.selectedMonthId}
             userId={userId}
             selectedMonthId={db.selectedMonthId}
-            reimbursementReceipts={db.selectedMonth.reimbursementReceipts ?? []}
             onAddReimbursement={db.recordReimbursement} onRemoveReimbursement={db.undoReimbursement}
             onReclassifyRecurring={(charge) => db.reclassifyRecurringCharges(charge.occurrences, 'assinatura')}
             onRepeatCharge={repeatCharge}

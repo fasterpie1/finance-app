@@ -1,55 +1,67 @@
 import { useId, useState, type CSSProperties } from 'react';
-import type { Bill, CreditCardTransaction, ReimbursementReceipt } from '../types';
+import type { BudgetMonth, ReimbursementReceipt } from '../types';
+import { formatMonthFull } from '../types';
 import { usePreferences } from '../i18n';
 import { centsToAmount } from '../services/cardTransactions';
-import { getReimbursementBalances, isValidReimbursementDate } from '../services/reimbursements';
-import { createReimbursementPng, getReimbursementImageSummary } from '../services/reimbursementImage';
+import {
+  getMonthlyReimbursementBalances,
+  getReimbursementBalancesAcrossMonths,
+  isValidReimbursementDate,
+} from '../services/reimbursements';
+import { createReimbursementPng, getReimbursementImageSummaryAcrossMonths } from '../services/reimbursementImage';
 
 export interface ReimbursementPanelProps {
   personName: string;
   periodLabel?: string;
-  /** All transactions of the selected month, not just the visible card/filter. */
-  transactions: CreditCardTransaction[];
-  bills?: Bill[];
-  transactionCardIds?: ReadonlyMap<string, string | undefined>;
-  receipts: ReimbursementReceipt[];
+  months: BudgetMonth[];
+  selectedMonthId: string;
   hideValues?: boolean;
-  onAdd: (receipt: Omit<ReimbursementReceipt, 'id'>) => void;
+  onAdd: (receipt: Omit<ReimbursementReceipt, 'id'>, monthId: string) => void;
   onRemove: (receiptId: string) => void;
+}
+
+interface ReceiptWithMonth extends ReimbursementReceipt {
+  monthId: string;
+  monthName: string;
+  year: number;
 }
 
 const copy = {
   'pt-BR': {
-    title: 'Devoluções', owed: 'A receber', received: 'Recebido', remaining: 'Falta',
-    statusReceived: 'Recebido', statusPending: 'Pendente',
-    credit: 'Crédito excedente', creditHint: 'Os recebimentos superam a despesa atual. O histórico foi preservado.',
+    title: 'Acerto de rateios', owed: 'Parte atribuída', received: 'Recebido', remaining: 'Em aberto',
+    statusReceived: 'Em dia', statusPending: 'Pendente',
+    credit: 'Crédito excedente', creditHint: 'O crédito continua no mês de origem e não abate outros meses.',
     register: 'Registrar recebimento', history: 'Histórico', undo: 'Desfazer', receipt: 'Recebimento',
     date: 'Data do recebimento', empty: 'Nenhum recebimento registrado.',
-    hint: 'Controle deste mês, separado da renda, dos gastos e da sobra.',
+    hint: 'O saldo soma os meses em aberto. Cada recebimento abate somente o mês escolhido.',
+    monthBreakdown: 'Saldo por mês de origem', applyToMonth: 'Abater do mês',
     amountRequired: 'Informe o valor recebido.', amountInvalid: 'Informe um valor positivo, com no máximo duas casas decimais.',
-    overpayment: 'O valor não pode superar o saldo em aberto.', dateInvalid: 'Informe uma data válida no formato AAAA-MM-DD.',
+    overpayment: 'O valor não pode superar o saldo em aberto deste mês.', dateInvalid: 'Informe uma data válida no formato AAAA-MM-DD.',
     nameInvalid: 'O nome da pessoa deve ter entre 1 e 120 caracteres.',
     shareImage: 'Compartilhar imagem', downloadImage: 'Baixar PNG',
     imageUnavailable: 'Seu navegador não oferece compartilhamento de arquivos; a imagem foi baixada.',
     imageError: 'Não foi possível gerar a imagem.',
     imagePrivacy: 'Desative “ocultar valores” para gerar uma imagem com os valores visíveis.',
     noImageItems: 'Não há lançamentos desta pessoa para incluir na imagem.',
+    noOpenMonths: 'Não há saldo pendente para registrar.',
   },
   en: {
-    title: 'Reimbursements', owed: 'To receive', received: 'Received', remaining: 'Remaining',
-    statusReceived: 'Received', statusPending: 'Pending',
-    credit: 'Excess credit', creditHint: 'Receipts exceed the current expense. History has been preserved.',
+    title: 'Shared expense settlement', owed: 'Assigned share', received: 'Received', remaining: 'Outstanding',
+    statusReceived: 'Settled', statusPending: 'Pending',
+    credit: 'Excess credit', creditHint: 'Credit stays with its source month and does not offset other months.',
     register: 'Record receipt', history: 'History', undo: 'Undo', receipt: 'Receipt',
     date: 'Receipt date', empty: 'No receipts recorded.',
-    hint: 'This month only, separate from income, spending and remaining budget.',
+    hint: 'The balance adds outstanding months. Each receipt applies only to the selected month.',
+    monthBreakdown: 'Balance by source month', applyToMonth: 'Apply to month',
     amountRequired: 'Enter the amount received.', amountInvalid: 'Enter a positive amount with at most two decimal places.',
-    overpayment: 'The amount cannot exceed the outstanding balance.', dateInvalid: 'Enter a real date in YYYY-MM-DD format.',
+    overpayment: 'The amount cannot exceed this month’s outstanding balance.', dateInvalid: 'Enter a real date in YYYY-MM-DD format.',
     nameInvalid: 'The person’s name must contain 1 to 120 characters.',
     shareImage: 'Share image', downloadImage: 'Download PNG',
     imageUnavailable: 'File sharing is not available in this browser; the image was downloaded.',
     imageError: 'Could not generate the image.',
     imagePrivacy: 'Turn off “hide values” to generate an image with visible amounts.',
     noImageItems: 'There are no transactions for this person to include in the image.',
+    noOpenMonths: 'There is no outstanding balance to record.',
   },
 };
 
@@ -82,14 +94,21 @@ function formatAmountDraft(cents: number, locale: string): string {
 export function ReimbursementPanel(props: ReimbursementPanelProps) {
   const name = props.personName.trim();
   if (!name) return null;
-  // A different person must not inherit an open history or another person's draft.
   return <PersonReimbursementPanel key={name.toLowerCase()} {...props} personName={name} />;
 }
 
-function PersonReimbursementPanel({ personName, periodLabel, transactions, bills = [], transactionCardIds, receipts, hideValues, onAdd, onRemove }: ReimbursementPanelProps) {
+function PersonReimbursementPanel({ personName, periodLabel, months, selectedMonthId, hideValues, onAdd, onRemove }: ReimbursementPanelProps) {
   const { locale, t, formatMoney, parseAmount } = usePreferences();
   const text = copy[locale];
   const id = useId();
+  const normalizedName = personName.toLocaleLowerCase();
+  const monthlyBalances = getMonthlyReimbursementBalances(months)
+    .filter((balance) => balance.name.toLocaleLowerCase() === normalizedName)
+    .reverse();
+  const availableMonths = monthlyBalances.filter((balance) => balance.remainingCents > 0);
+  const initialTarget = availableMonths.find((balance) => balance.monthId === selectedMonthId)
+    ?? availableMonths[0];
+  const [targetMonthId, setTargetMonthId] = useState(initialTarget?.monthId ?? selectedMonthId);
   const [formOpen, setFormOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [amountDraft, setAmountDraft] = useState('');
@@ -97,41 +116,41 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState('');
   const [imageNotice, setImageNotice] = useState('');
-  const key = personName.toLowerCase();
-  const balance = getReimbursementBalances(transactions, receipts, bills, transactionCardIds).find((group) => group.name.toLowerCase() === key);
+  const balance = getReimbursementBalancesAcrossMonths(months)
+    .find((group) => group.name.toLocaleLowerCase() === normalizedName);
   const owedCents = balance?.owedCents ?? 0;
   const receivedCents = balance?.receivedCents ?? 0;
   const remainingCents = balance?.remainingCents ?? 0;
   const creditCents = balance?.creditCents ?? 0;
   const hasReimbursement = owedCents !== 0 || receivedCents > 0;
   const isSettled = remainingCents === 0;
-  const imageSummary = getReimbursementImageSummary(
+  const targetBalance = availableMonths.find((item) => item.monthId === targetMonthId);
+  const personReceipts: ReceiptWithMonth[] = months.flatMap((month) => (
+    (month.reimbursementReceipts ?? [])
+      .filter((receipt) => receipt.personName.trim().toLocaleLowerCase() === normalizedName)
+      .map((receipt) => ({ ...receipt, monthId: month.id, monthName: month.name, year: month.year }))
+  )).sort((first, second) => second.date.localeCompare(first.date));
+  const imageSummary = getReimbursementImageSummaryAcrossMonths(
     personName,
-    periodLabel ?? (locale === 'en' ? 'Selected month' : 'Mês selecionado'),
-    transactions,
-    receipts,
-    bills,
-    transactionCardIds,
+    periodLabel ?? (locale === 'en' ? 'Open balances by source month' : 'Saldos em aberto por mês de origem'),
+    months,
   );
-  const personReceipts = receipts.filter((receipt) => receipt.personName.trim().toLowerCase() === key)
-    .toReversed().sort((a, b) => b.date.localeCompare(a.date));
   const money = (cents: number) => hideValues ? '••••' : formatMoney(centsToAmount(cents));
   const displayDate = (value: string) => isValidReimbursementDate(value)
     ? new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : locale, { dateStyle: 'short' }).format(new Date(`${value}T12:00:00`))
     : value;
 
-  // parseAmount accepts both locales; reject junk and sub-cent drafts before parsing.
   const numericDraft = /^(?:\d+(?:[.,]\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?)$/;
   const amount = parseAmount(amountDraft.trim());
   const amountCents = Math.round(amount * 100);
+  const targetRemainingCents = targetBalance?.remainingCents ?? 0;
   const amountError = !amountDraft.trim() ? text.amountRequired
     : !numericDraft.test(amountDraft.trim()) || !Number.isFinite(amount)
       || !Number.isSafeInteger(amountCents) || amountCents <= 0 ? text.amountInvalid
-      : amountCents > remainingCents ? text.overpayment : '';
+      : amountCents > targetRemainingCents ? text.overpayment : '';
   const dateError = isValidReimbursementDate(dateDraft) ? '' : text.dateInvalid;
   const nameError = personName.length > 120 ? text.nameInvalid : '';
-  const canSave = !amountError && !dateError && !nameError;
-  const imageText = text;
+  const canSave = !amountError && !dateError && !nameError && Boolean(targetBalance);
   const stats = [
     { label: text.owed, cents: owedCents },
     { label: text.received, cents: receivedCents, color: receivedCents > 0 ? 'var(--spending-positive)' : owedCents > 0 ? 'var(--spending-negative)' : undefined },
@@ -165,18 +184,18 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
           await navigator.share({
             files: [file],
             title: locale === 'en' ? `Shared expenses — ${personName}` : `Cobrança de despesas — ${personName}`,
-            text: locale === 'en' ? 'Here is your share of the shared expenses.' : 'Aqui está sua parte das despesas compartilhadas.',
+            text: locale === 'en' ? 'Here are the open shared expenses by source month.' : 'Aqui estão as despesas compartilhadas em aberto por mês de origem.',
           });
         } else {
           saveImage(blob);
-          setImageNotice(imageText.imageUnavailable);
+          setImageNotice(text.imageUnavailable);
         }
       } else {
         saveImage(blob);
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      setImageError(error instanceof Error ? error.message : imageText.imageError);
+      setImageError(error instanceof Error ? error.message : text.imageError);
     } finally {
       setImageBusy(false);
     }
@@ -188,7 +207,10 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
     setFormOpen(false);
   };
   const openForm = () => {
-    setAmountDraft(hideValues ? '' : formatAmountDraft(remainingCents, locale));
+    const preferred = availableMonths.find((item) => item.monthId === selectedMonthId) ?? availableMonths[0];
+    if (!preferred) return;
+    setTargetMonthId(preferred.monthId);
+    setAmountDraft(hideValues ? '' : formatAmountDraft(preferred.remainingCents, locale));
     setDateDraft(todayLocal());
     setFormOpen(true);
   };
@@ -215,6 +237,19 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
           </div>
         ))}
       </dl>
+      {monthlyBalances.length > 0 && (
+        <div>
+          <strong style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>{text.monthBreakdown}</strong>
+          <ul className="spending-list" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {monthlyBalances.map((item) => (
+              <li key={item.monthId} style={{ ...rowStyle, justifyContent: 'space-between', fontSize: 12 }}>
+                <span style={{ color: 'var(--spending-muted)' }}>{formatMonthFull(item.monthName, item.year, locale)}</span>
+                <span>{item.remainingCents > 0 ? `${text.remaining}: ${money(item.remainingCents)}` : `${text.credit}: ${money(item.creditCents)}`}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {creditCents > 0 && (
         <div className="spending-credit" style={{ color: 'var(--spending-positive)' }}>
           <strong>{text.credit}: {money(creditCents)}</strong>
@@ -223,7 +258,7 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
       )}
       <div className="spending-actions" style={rowStyle}>
         {!formOpen && <button type="button" className="spending-button" style={buttonStyle}
-          disabled={remainingCents <= 0 || !!nameError} aria-expanded={false} aria-controls={`${id}-form`} onClick={openForm}>
+          disabled={availableMonths.length === 0 || !!nameError} aria-expanded={false} aria-controls={`${id}-form`} onClick={openForm}>
           {text.register}
         </button>}
         <button type="button" className="spending-button spending-button-secondary" style={buttonStyle}
@@ -250,10 +285,26 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
         <form className="spending-form" noValidate aria-label={text.register}
           onSubmit={(event) => {
             event.preventDefault();
-            if (!canSave) return;
-            onAdd({ personName, amountCents, date: dateDraft });
+            if (!canSave || !targetBalance) return;
+            onAdd({ personName, amountCents, date: dateDraft }, targetMonthId);
             closeForm();
           }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="spending-field" style={{ minWidth: 0 }}>
+            <label htmlFor={`${id}-month`}>{text.applyToMonth}</label>
+            <select id={`${id}-month`} value={targetMonthId} onChange={(event) => {
+              const nextMonthId = event.target.value;
+              setTargetMonthId(nextMonthId);
+              const nextBalance = availableMonths.find((item) => item.monthId === nextMonthId);
+              setAmountDraft(hideValues ? '' : formatAmountDraft(nextBalance?.remainingCents ?? 0, locale));
+            }} style={fieldStyle}>
+              {availableMonths.map((item) => (
+                <option key={item.monthId} value={item.monthId}>
+                  {formatMonthFull(item.monthName, item.year, locale)} — {text.remaining}: {money(item.remainingCents)}
+                </option>
+              ))}
+            </select>
+          </div>
+          {availableMonths.length === 0 && <p role="status" style={{ margin: 0, color: 'var(--spending-muted)', fontSize: 12 }}>{text.noOpenMonths}</p>}
           <div style={{ ...rowStyle, alignItems: 'flex-start' }}>
             <div className="spending-field" style={{ flex: '1 1 160px', minWidth: 0 }}>
               <label htmlFor={`${id}-amount`}>{t('amount')}</label>
@@ -287,6 +338,7 @@ function PersonReimbursementPanel({ personName, periodLabel, transactions, bills
             {personReceipts.map((receipt, index) => (
               <li className="spending-list-row" key={receipt.id} style={{ ...rowStyle, justifyContent: 'space-between' }}>
                 <div style={{ ...rowStyle, minWidth: 0 }}>
+                  <span style={{ color: 'var(--spending-muted)' }}>{formatMonthFull(receipt.monthName, receipt.year, locale)}</span>
                   <time dateTime={receipt.date} style={{ color: 'var(--spending-muted)' }}>{displayDate(receipt.date)}</time>
                   <strong>{money(receipt.amountCents)}</strong>
                 </div>
