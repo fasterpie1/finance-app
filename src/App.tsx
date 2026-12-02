@@ -299,6 +299,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   );
   const paymentCards = usePaymentCards(userId);
   const [tab, setTab] = useState<Tab>('dashboard');
+  const celebratedPaidMonths = useRef(new Set<string>());
+  const [paymentCelebrationKey, setPaymentCelebrationKey] = useState(0);
   // Direção da troca de aba: a tela nova desliza a partir do lado da aba tocada.
   const [previousTab, setPreviousTab] = useState<Tab>(tab);
   const [tabDirection, setTabDirection] = useState<'forward' | 'back' | 'none'>('none');
@@ -708,7 +710,20 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const allCardPaid = hasCardItems
     && cardCharges.pendingBills.every((b) => b.isPaid)
     && (db.selectedMonth.creditCardInvoices ?? []).every((invoice) => invoice.isPaid);
-  const allObligationsPaid = getMonthPaymentStatus(db.selectedMonth) !== 'pending';
+  const monthPaymentStatus = getMonthPaymentStatus(db.selectedMonth);
+  const allObligationsPaid = monthPaymentStatus !== 'pending';
+
+  useEffect(() => {
+    const monthId = db.selectedMonth.id;
+    if (monthPaymentStatus !== 'paid') {
+      celebratedPaidMonths.current.delete(monthId);
+      return;
+    }
+    if (tab !== 'dashboard' || celebratedPaidMonths.current.has(monthId)) return;
+
+    celebratedPaidMonths.current.add(monthId);
+    setPaymentCelebrationKey((key) => key + 1);
+  }, [db.selectedMonth.id, monthPaymentStatus, tab]);
 
   const removeCalendarEvent = async (eventId: string): Promise<boolean> => {
     try { await deleteCalendarEvent(eventId); return true; } catch (error) { setCalendarError(error instanceof Error ? error.message : 'Não foi possível atualizar o Google Agenda.'); return false; }
@@ -1487,6 +1502,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               totalBillCount={totalCount}
               hasCardItems={hasCardItems}
               allObligationsPaid={allObligationsPaid}
+              celebrationKey={paymentCelebrationKey}
               hideValues={hideValues}
             />
 

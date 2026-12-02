@@ -11,6 +11,7 @@ interface Props {
   totalBillCount: number;
   hasCardItems: boolean;
   allObligationsPaid: boolean;
+  celebrationKey: number;
   hideValues?: boolean;
 }
 
@@ -72,6 +73,7 @@ export function MonthlyLimitHero({
   totalBillCount,
   hasCardItems,
   allObligationsPaid,
+  celebrationKey,
   hideValues = false,
 }: Props) {
   const { formatMoney, locale } = usePreferences();
@@ -79,20 +81,15 @@ export function MonthlyLimitHero({
   const id = useId();
   const summary = getMonthlyBudgetSummary(predictedRemainderCents, savingsGoalCents);
   const progress = getSavingsGoalProgress(predictedRemainderCents, savingsGoalCents);
-  const milestone = allObligationsPaid ? 1 : 0;
-  const previousMilestone = useRef(milestone);
+  const previousCelebrationKey = useRef(celebrationKey);
   const [celebrating, setCelebrating] = useState(false);
   useEffect(() => {
-    if (milestone <= previousMilestone.current) {
-      previousMilestone.current = milestone;
-      return;
-    }
-
-    previousMilestone.current = milestone;
+    if (celebrationKey === previousCelebrationKey.current) return;
+    previousCelebrationKey.current = celebrationKey;
     setCelebrating(true);
     const timer = window.setTimeout(() => setCelebrating(false), 1200);
     return () => window.clearTimeout(timer);
-  }, [milestone]);
+  }, [celebrationKey]);
   const status = summary.status;
   const state = colors[status];
   const circumference = 2 * Math.PI * 48;
