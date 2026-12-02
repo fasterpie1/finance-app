@@ -630,6 +630,35 @@ describe('envio e parser no ChatView', () => {
     expect(assistantTexts()).toContain('Lançado: Café Fictício — R$ 35,90 no Débito/Pix.');
   });
 
+  it('reinicia o contexto ao confirmar e preparar novamente a mesma descrição', async () => {
+    const prompt = 'Quero lançar esta compra: Café Fictício R$ 35,90 no Pix, Alimentação';
+    const response = '{"action":"add_purchase","name":"Café Fictício","amount":35.9,"category":"Alimentação","paymentMethod":"debito_pix","response":"Confira a compra."}';
+    const apply = vi.fn(() => 'Lançado');
+    mocks.send.mockResolvedValueOnce(response).mockResolvedValueOnce(response);
+    render({
+      quickPurchase: true,
+      universe: { ...universe, categoryNames: ['Alimentação'] },
+      quickPrompt: prompt,
+      onQuickPromptConsumed: () => { props.quickPrompt = null; },
+      onCommand: () => ({ kind: 'plan' as const, summary: ['Compra fictícia pronta'], apply }),
+    });
+    await settle();
+    expect(find((node) => node.props.className === 'chat-pending-change')).toBeDefined();
+    click('assistantApply');
+    expect(apply).toHaveBeenCalledOnce();
+    render({ quickPrompt: null });
+
+    render({ quickPrompt: prompt });
+    await settle();
+
+    expect(mocks.send).toHaveBeenCalledTimes(2);
+    const secondMessages = mocks.send.mock.calls[1][0].messages as Array<{ role: string; content: string }>;
+    expect(secondMessages).toEqual([
+      expect.objectContaining({ role: 'system' }),
+      { role: 'user', content: prompt },
+    ]);
+  });
+
   it('consulta em texto aceita lista sem JSON em uma chamada e não executa ações', async () => {
     mocks.intents.mockReturnValue(['category', 'comparison']);
     const answer = '- Lazer: redução de R$ 100,00.\n- Compras: redução de R$ 50,00.';

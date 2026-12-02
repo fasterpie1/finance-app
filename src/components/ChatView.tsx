@@ -149,6 +149,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const quickPurchaseDraftRef = useRef<AssistantCommand | null>(null);
   const quickPurchaseMissingRef = useRef<ReturnType<typeof getMissingQuickPurchaseField>>(null);
   const quickPromptSeenRef = useRef<string | null>(null);
+  if (!quickPrompt) quickPromptSeenRef.current = null;
   if (quickPurchase && quickPrompt && quickPromptSeenRef.current !== quickPrompt) {
     quickPromptSeenRef.current = quickPrompt;
     quickPurchaseStartRef.current = messages.length;
