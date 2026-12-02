@@ -10,6 +10,7 @@ import type { ReimbursementReceipt } from '../types';
 import type { RecurringOccurrence } from '../services/recurringCharges';
 import { addReimbursementReceipt, removeReimbursementReceipt } from '../services/reimbursements';
 import { parseExpenseDate } from '../services/spendingInsights';
+import { getDefaultSelectedMonthId } from '../services/monthStatus';
 
 const STORAGE_KEY = 'financa_months_v1';
 const SELECTED_KEY = 'financa_selected_v1';
@@ -116,11 +117,7 @@ function loadMonths(userId: string | null): BudgetMonth[] {
 }
 
 function loadSelectedId(months: BudgetMonth[]): string {
-  const current = months.find((month) => {
-    const today = new Date();
-    return month.year === today.getFullYear() && getMonthIndex(month.name) === today.getMonth();
-  });
-  return current?.id ?? months[0].id;
+  return getDefaultSelectedMonthId(months) ?? months[0].id;
 }
 
 /** Ordena meses por ano e índice do mês */
@@ -309,6 +306,7 @@ export interface CardMoveTarget {
 export function useDashboard(userId: string | null = null) {
   const [months, setMonths] = useState<BudgetMonth[]>(() => sortMonths(loadMonths(userId)));
   const [selectedMonthId, setSelectedMonthId] = useState<string>(() => loadSelectedId(loadMonths(userId)));
+  const manuallySelectedMonthRef = useRef(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
@@ -354,7 +352,11 @@ export function useDashboard(userId: string | null = null) {
           setSyncError(null);
         } else {
           setMonths(remoteMonths);
-          setSelectedMonthId(loadSelectedId(remoteMonths));
+          setSelectedMonthId((current) => (
+            manuallySelectedMonthRef.current && remoteMonths.some((month) => month.id === current)
+              ? current
+              : loadSelectedId(remoteMonths)
+          ));
           removeUserStorage(userId, PENDING_SYNC_KEY);
           setLastSyncedAt(syncedAt);
           setRemoteRevision(remoteRevision);
@@ -409,7 +411,9 @@ export function useDashboard(userId: string | null = null) {
         // Antes isto mantinha o local e adotava a revision remota, o que empurrava o local
         // por cima das mudanças do outro aparelho sem avisar.
         setMonths(remoteMonths);
-        setSelectedMonthId(loadSelectedId(remoteMonths));
+        setSelectedMonthId((current) => (
+          remoteMonths.some((month) => month.id === current) ? current : loadSelectedId(remoteMonths)
+        ));
         removeUserStorage(userId, PENDING_SYNC_KEY);
         setLastSyncedAt(data.updated_at ? new Date(data.updated_at) : new Date());
         setRemoteRevision(remoteRevision);
@@ -425,7 +429,9 @@ export function useDashboard(userId: string | null = null) {
         setSyncError(null);
       } else {
         setMonths(remoteMonths);
-        setSelectedMonthId(loadSelectedId(remoteMonths));
+        setSelectedMonthId((current) => (
+          remoteMonths.some((month) => month.id === current) ? current : loadSelectedId(remoteMonths)
+        ));
         setLastSyncedAt(data.updated_at ? new Date(data.updated_at) : new Date());
         setRemoteRevision(remoteRevision);
         remoteRevisionRef.current = remoteRevision;
@@ -507,7 +513,10 @@ export function useDashboard(userId: string | null = null) {
     + invoicePersonalPaid;
   const remaining = selectedMonth.income - totalPlanned;
 
-  const selectMonth = useCallback((id: string) => setSelectedMonthId(id), []);
+  const selectMonth = useCallback((id: string) => {
+    manuallySelectedMonthRef.current = true;
+    setSelectedMonthId(id);
+  }, []);
 
   const togglePaid = useCallback(
     (billId: string) => {

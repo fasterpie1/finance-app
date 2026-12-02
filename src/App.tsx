@@ -40,6 +40,7 @@ import { type Bill, MONTH_NAMES, getMonthIndex } from './types';
 import { amountToCents, centsToAmount, getCardCharges, getCardTotalWithPendingBillsCents, splitAmountEqually } from './services/cardTransactions';
 import { safeSetItem } from './services/safeStorage';
 import { getAppUpdate, watchAppUpdate } from './services/appVersion';
+import { getMonthPaymentStatus, getPastMonthPaymentStatus } from './services/monthStatus';
 import { PreferencesProvider, usePreferences, type AppLocale, type DisplayCurrency } from './i18n';
 
 type Tab = 'dashboard' | 'cartao' | 'transactions' | 'chat';
@@ -371,6 +372,29 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [calendarWorkingId, setCalendarWorkingId] = useState<string | null>(null);
   const calendarWorkingRef = useRef<string | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
+  const [monthStatusDate, setMonthStatusDate] = useState(() => new Date());
+
+  useEffect(() => {
+    let timer: number;
+    const scheduleMonthBoundaryUpdate = () => {
+      const now = new Date();
+      const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+      timer = window.setTimeout(() => {
+        setMonthStatusDate(new Date());
+        scheduleMonthBoundaryUpdate();
+      }, Math.max(0, nextMonth.getTime() - now.getTime() + 50));
+    };
+    const updateWhenVisible = () => {
+      if (!document.hidden) setMonthStatusDate(new Date());
+    };
+
+    scheduleMonthBoundaryUpdate();
+    document.addEventListener('visibilitychange', updateWhenVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', updateWhenVisible);
+    };
+  }, []);
 
   useEffect(() => {
     document.body.dataset.theme = theme;
@@ -684,7 +708,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const allCardPaid = hasCardItems
     && cardCharges.pendingBills.every((b) => b.isPaid)
     && (db.selectedMonth.creditCardInvoices ?? []).every((invoice) => invoice.isPaid);
-  const allObligationsPaid = !hasPendingBills && (!hasCardItems || allCardPaid);
+  const allObligationsPaid = getMonthPaymentStatus(db.selectedMonth) !== 'pending';
 
   const removeCalendarEvent = async (eventId: string): Promise<boolean> => {
     try { await deleteCalendarEvent(eventId); return true; } catch (error) { setCalendarError(error instanceof Error ? error.message : 'Não foi possível atualizar o Google Agenda.'); return false; }
@@ -1413,16 +1437,32 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
 
         {/* Month selector */}
         {tab !== 'chat' && <div className="theme-month-selector" style={{ display: 'flex', gap: 5, overflowX: 'auto', alignItems: 'center' }}>
-          {db.months.map((m) => (
-            <button type="button" key={m.id} ref={(element) => { monthButtonRefs.current[m.id] = element; }} className={db.selectedMonthId === m.id ? 'theme-month-active' : undefined} onClick={() => db.selectMonth(m.id)} style={{
-              background: db.selectedMonthId === m.id ? '#1a1a1a' : 'transparent',
-              border: `1px solid ${db.selectedMonthId === m.id ? '#2a2a2a' : '#151515'}`,
-              borderRadius: 6, color: db.selectedMonthId === m.id ? '#e0e0e0' : '#8b8b8b',
-              cursor: 'pointer', padding: '5px 12px', minHeight: 44, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', transition: 'all 0.15s',
-            }}>
-              {formatMonthShort(m.name, m.year)}
-            </button>
-          ))}
+          {db.months.map((m) => {
+            const paymentStatus = getPastMonthPaymentStatus(m, monthStatusDate);
+            const statusLabel = paymentStatus === 'pending'
+              ? t('monthBillsPending')
+              : paymentStatus === 'paid' ? t('monthBillsPaid') : undefined;
+            return (
+              <button
+                type="button"
+                key={m.id}
+                ref={(element) => { monthButtonRefs.current[m.id] = element; }}
+                className={db.selectedMonthId === m.id ? 'theme-month-active' : undefined}
+                data-payment-status={paymentStatus ?? undefined}
+                aria-label={statusLabel ? `${formatMonthShort(m.name, m.year)}, ${statusLabel}` : undefined}
+                title={statusLabel}
+                onClick={() => db.selectMonth(m.id)}
+                style={{
+                  background: db.selectedMonthId === m.id ? '#1a1a1a' : 'transparent',
+                  border: `1px solid ${db.selectedMonthId === m.id ? '#2a2a2a' : '#151515'}`,
+                  borderRadius: 6, color: db.selectedMonthId === m.id ? '#e0e0e0' : '#8b8b8b',
+                  cursor: 'pointer', padding: '5px 12px', minHeight: 44, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', transition: 'all 0.15s',
+                }}
+              >
+                {formatMonthShort(m.name, m.year)}
+              </button>
+            );
+          })}
           <button type="button" onClick={db.addNextMonth} aria-label={t('addMonth')} style={{ background: 'transparent', border: '1px dashed #1e1e1e', borderRadius: 6, color: '#8b8b8b', cursor: 'pointer', padding: '5px 10px', minHeight: 44, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }} title={t('addMonth')}>+</button>
         </div>}
 

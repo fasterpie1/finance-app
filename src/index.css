@@ -2094,6 +2094,13 @@ body[data-theme='light'] .chart-point { fill: #ffffff !important; }
   background: #10b981;
 }
 
+.monthly-limit-color-hint {
+  margin: 5px 0 0;
+  color: #929a95;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
 .monthly-limit-message {
   margin: 10px 0 0;
   color: #b8c0bb;
@@ -2672,6 +2679,7 @@ body[data-theme='light'] .transactions-empty strong {
 }
 
 body[data-theme='light'] .monthly-limit-context,
+body[data-theme='light'] .monthly-limit-color-hint,
 body[data-theme='light'] .transactions-eyebrow,
 body[data-theme='light'] .transactions-row-main small,
 body[data-theme='light'] .transactions-summary {
@@ -3157,6 +3165,43 @@ body[data-theme='light'] {
 
 .app-nav button.is-active:not(.app-nav-add) span {
   color: var(--ui-nav-ink) !important;
+}
+
+.theme-month-selector button[data-payment-status='pending'] {
+  background: #421818 !important;
+  border-color: #ef4444 !important;
+  color: #fca5a5 !important;
+}
+
+.theme-month-selector button[data-payment-status='paid'] {
+  background: #123b29 !important;
+  border-color: #10b981 !important;
+  color: #6ee7b7 !important;
+}
+
+.theme-month-selector button.theme-month-active[data-payment-status='pending'],
+.theme-month-selector button.theme-month-active[data-payment-status='paid'] {
+  box-shadow: inset 0 -3px 0 var(--ui-nav-ink) !important;
+}
+
+body[data-theme='light'] .theme-month-selector button[data-payment-status='pending'] {
+  background: #fef2f2 !important;
+  border-color: #dc2626 !important;
+  color: #b91c1c !important;
+}
+
+body[data-theme='light'] .theme-month-selector button[data-payment-status='paid'] {
+  background: #ecfdf5 !important;
+  border-color: #059669 !important;
+  color: #047857 !important;
+}
+
+body[data-theme='light'] .theme-month-selector button.theme-month-active[data-payment-status='pending'] {
+  box-shadow: inset 0 -3px 0 var(--ui-nav-ink) !important;
+}
+
+body[data-theme='light'] .theme-month-selector button.theme-month-active[data-payment-status='paid'] {
+  box-shadow: inset 0 -3px 0 var(--ui-nav-ink) !important;
 }
 
 .monthly-limit-hero {

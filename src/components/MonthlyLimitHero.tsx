@@ -32,6 +32,7 @@ const copy = {
     invoicePaid: 'fatura paga',
     invoicePending: 'fatura pendente',
     allPaid: 'Fatura e contas em dia.',
+    monthButtonGreen: 'Nos meses encerrados, o botão fica verde quando tudo estiver pago.',
     achievable: 'Pela sobra prevista, você pode guardar até',
     nearly: 'Você está perto da meta: pode guardar até',
     inProgress: 'Pela sobra prevista, você pode guardar até',
@@ -52,6 +53,7 @@ const copy = {
     invoicePaid: 'invoice paid',
     invoicePending: 'invoice pending',
     allPaid: 'All bills and card invoices are paid.',
+    monthButtonGreen: 'Past months turn green once everything is paid.',
     achievable: 'Based on the predicted remainder, you can save up to',
     nearly: 'You are close to your goal: you can save up to',
     inProgress: 'Based on the predicted remainder, you can save up to',
@@ -172,6 +174,7 @@ export function MonthlyLimitHero({
             style={{ width: `${paymentPercentage}%` }}
           />
         </div>
+        <p className="monthly-limit-color-hint">{text.monthButtonGreen}</p>
       </div>
     </section>
   );
