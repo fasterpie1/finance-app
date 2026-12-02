@@ -601,6 +601,7 @@ export const CreditCardView: React.FC<Props> = ({
   const [curInstallment, setCurInstallment] = useState('1');
   const [totalInstallment, setTotalInstallment] = useState('1');
   const [lastLaunched, setLastLaunched] = useState('');
+  const lastLaunchedRef = useRef<HTMLDivElement>(null);
   const [section, setSection] = useState<CardSection>(() => {
     try { const saved = localStorage.getItem('financa_sections_v1'); if (saved) { return JSON.parse(saved)['creditCardSection'] ?? 'fatura'; } } catch { /* ignore */ }
     return 'fatura';
@@ -610,6 +611,10 @@ export const CreditCardView: React.FC<Props> = ({
     setSection(next);
     try { const saved = localStorage.getItem('financa_sections_v1'); const s = saved ? JSON.parse(saved) : {}; s['creditCardSection'] = next; localStorage.setItem('financa_sections_v1', JSON.stringify(s)); } catch { /* ignore */ }
   }, []);
+
+  useEffect(() => {
+    if (lastLaunched) lastLaunchedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [lastLaunched]);
 
   const cur = parseInt(curInstallment) || 1;
   const total = parseInt(totalInstallment) || 1;
@@ -899,7 +904,7 @@ export const CreditCardView: React.FC<Props> = ({
             </button>
 
             {lastLaunched && (
-              <div className="cc-launched-ok" style={{ background: '#0a1a0a', border: '1px solid #153a1c', borderRadius: 6, padding: '8px 10px', color: '#4ade80', fontSize: 11, lineHeight: 1.45 }}>
+              <div ref={lastLaunchedRef} className="cc-launched-ok" style={{ background: '#0a1a0a', border: '1px solid #153a1c', borderRadius: 6, padding: '8px 10px', color: '#4ade80', fontSize: 11, lineHeight: 1.45 }}>
                 {t('launchConfirmed', { detail: lastLaunched })}
               </div>
             )}

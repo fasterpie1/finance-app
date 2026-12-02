@@ -763,8 +763,8 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
           title={savedWave.count > 1
             ? (locale === 'en' ? `${savedWave.count} transactions saved` : `${savedWave.count} lançamentos salvos`)
             : (locale === 'en' ? 'Transaction saved' : 'Lançamento salvo')}
-          total={savedWave.count > 1 ? formatMoney(savedWave.totalCents / 100) : undefined}
-          totalLabel={savedWave.count > 1 ? (locale === 'en' ? 'total so far' : 'no total até agora') : undefined}
+          total={formatMoney(savedWave.totalCents / 100)}
+          totalLabel={locale === 'en' ? 'total' : 'total lançado'}
           lines={savedWave.lines}
         />
       )}

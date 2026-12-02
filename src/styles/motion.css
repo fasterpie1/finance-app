@@ -49,8 +49,8 @@ body[data-theme='light'] .gooey-fab-label { color: #f4f5f7; }
   border: 0;
   padding: 0;
   background: rgba(0, 0, 0, 0.55);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
   animation: gooey-backdrop-in 260ms ease-out both;
   cursor: default;
 }

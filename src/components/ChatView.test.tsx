@@ -6,6 +6,7 @@ import type { startSpeechInput } from '../services/speechInput';
 import type { ChatImage } from '../services/statementFiles';
 import { assistantRequestFitsBudget, classifyGroqError, type GroqCallMetrics } from '../services/groq';
 import { ChatView } from './ChatView';
+import { SavedWave } from './SavedWave';
 
 // Harness de handlers sem React/DOM montado; efeitos e cleanups são simulados.
 const hooks = vi.hoisted(() => ({
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn<(file: File) => Promise<ChatImage>>(),
   supported: vi.fn<() => boolean>(), speech: vi.fn<typeof startSpeechInput>(),
   locale: 'pt-BR',
+  formatMoney: (amount: number) => amount.toFixed(2),
   intents: vi.fn<(question: string, universe: AssistantUniverse, hasImage?: boolean) => string[]>(),
   dataSection: vi.fn<typeof import('../services/assistantContext').buildAssistantDataSection>(),
 }));
@@ -62,6 +64,7 @@ vi.mock('../services/userStorage', () => ({ readUserStorage: mocks.read, writeUs
 vi.mock('../i18n', () => ({
   usePreferences: () => ({
     locale: mocks.locale,
+    formatMoney: mocks.formatMoney,
     t: (key: string, params?: { name?: string; seconds?: number }) => params?.name ? `${key}: ${params.name}`
       : params?.seconds !== undefined ? `${key}: ${params.seconds}` : key,
   }),
@@ -592,6 +595,39 @@ describe('envio e parser no ChatView', () => {
     expect(elements().some((node) => node.props.className === 'chat-pending-change')).toBe(false);
     expect(assistantTexts()).toContain('Lançado: Bar da Cachaça — R$ 35,00 no Débito/Pix.');
     expect(assistantTexts()).not.toContain('Qual é o nome do estabelecimento?');
+  });
+
+  it('confirma Pix pelo botão sem reiniciar o contexto e mostra o valor salvo', async () => {
+    const apply = vi.fn(() => 'Lançado: Café Fictício — R$ 35,90 no Débito/Pix.');
+    const onCommand = vi.fn(() => ({
+      kind: 'plan' as const,
+      summary: ['Lançar Café Fictício — R$ 35,90', 'Pagamento: Débito/Pix'],
+      apply,
+    }));
+    mocks.send.mockResolvedValueOnce('{"action":"add_purchase","name":"Café Fictício","amount":35.9,"category":"Alimentação","paymentMethod":"debito_pix","response":"Confira a compra."}');
+    render({
+      quickPurchase: true,
+      universe: { ...universe, categoryNames: ['Alimentação'] },
+      quickPrompt: 'Quero lançar Café Fictício por Pix, R$ 35,90',
+      onQuickPromptConsumed: () => { props.quickPrompt = null; },
+      onCommand,
+    });
+    await settle();
+    expect(find((node) => node.props.className === 'chat-pending-change')).toBeDefined();
+    expect(mocks.send).toHaveBeenCalledOnce();
+
+    click('assistantApply');
+
+    expect(apply).toHaveBeenCalledOnce();
+    expect(mocks.send).toHaveBeenCalledOnce();
+    expect(elements().some((node) => node.props.className === 'chat-pending-change')).toBe(false);
+    const savedWave = find((node) => node.type === SavedWave);
+    expect(savedWave.props).toMatchObject({
+      total: '35.90',
+      totalLabel: 'total lançado',
+      lines: expect.arrayContaining(['Lançar Café Fictício — R$ 35,90']),
+    });
+    expect(assistantTexts()).toContain('Lançado: Café Fictício — R$ 35,90 no Débito/Pix.');
   });
 
   it('consulta em texto aceita lista sem JSON em uma chamada e não executa ações', async () => {

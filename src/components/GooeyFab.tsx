@@ -75,8 +75,8 @@ export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label
     <div className={`gooey-fab${open ? ' is-open' : ''}`} style={{ position: 'relative', flex: `0 0 ${FAB}px`, width: FAB, height: FAB }}>
       <Liquid
         fill={fill}
-        blur={8}
-        contrast={20}
+        blur={5}
+        contrast={16}
         shadow="0 5px 18px rgba(0,0,0,.24)"
         style={{ position: 'absolute', width: GROUP_W, height: GROUP_H, left: FAB / 2 - centerLeft, top: FAB / 2 - centerTop, pointerEvents: 'none' }}
       >
@@ -86,8 +86,8 @@ export function GooeyFab({ open, onOpenChange, triggerRef, actions, theme, label
             style={{ position: 'absolute', left: centerLeft - ACTION / 2, top: centerTop - ACTION / 2 }}
             x={open ? spread[index].x : 0}
             y={open ? spread[index].y : 0}
-            transition="bouncy"
-            delay={open ? index * 45 : (SPREAD.length - 1 - index) * 30}
+            transition="snappy"
+            delay={open ? index * 24 : (SPREAD.length - 1 - index) * 15}
           >
             <button
               type="button"
