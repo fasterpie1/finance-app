@@ -307,12 +307,14 @@ interface InvoiceTransactionsProps {
 }
 
 function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, monthBills, allMonths, knownThirdPartyNames, bars, paymentCards, userId, onUpdate, onTogglePaid, onSaveBill, onDeleteBill, onAddReimbursement, onRemoveReimbursement, hideValues }: InvoiceTransactionsProps) {
-  const { formatMoney, typeLabel, categoryColor, t, locale } = usePreferences();
+  const { formatMoney, typeLabel, categoryColor, categoryLabel, t, locale } = usePreferences();
   const ownerOptions = getOwnerOptions(t);
   const [filter, setFilter] = useState<OwnerFilter>('ALL');
   const [query, setQuery] = useState('');
   const [pendingRemoval, setPendingRemoval] = useState<CreditCardTransaction | null>(null);
   const [splitDrafts, setSplitDrafts] = useState<Record<string, string[]>>({});
+  // Lançamento da fatura compacto: os campos de edição abrem só no lançamento tocado.
+  const [openTransactionId, setOpenTransactionId] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef({ active: false, startX: 0, scrollLeft: 0 });
   const { toggle, isExpanded } = useCollapsedCardGroups();
@@ -380,14 +382,22 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
       ? <div className="transactions-empty">{t('noTransactionsInFilter')}</div>
       : <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {rows.map((transaction) => (
-        <div key={transaction.id} className="cc-transaction-row" style={{ background: '#131313', border: '1px solid #1e1e1e', borderRadius: 10, padding: '11px 14px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+        <div key={transaction.id} className={`cc-transaction-row${openTransactionId === transaction.id ? ' is-open' : ''}`} style={{ background: '#131313', border: '1px solid #1e1e1e', borderRadius: 10, padding: '11px 14px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ flex: '1 1 0', minWidth: 0 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <strong className="cc-merchant" style={{ fontSize: 13, color: '#d4d4d4' }}>{transaction.merchant}</strong>
               {transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1 && <span style={{ fontSize: 10, color: '#9a9a9a' }}>{typeLabel('parcela')} {transaction.installmentCurrent}/{transaction.installmentTotal}</span>}
               {!(transaction.type === 'INSTALLMENT' && transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1) && <span style={{ fontSize: 10, color: '#9a9a9a' }}>{transactionTypeLabels[locale][transaction.type]}</span>}
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 5, flexWrap: 'wrap' }}>
+            {openTransactionId !== transaction.id && (
+              <div className="cc-transaction-summary" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, minWidth: 0, fontSize: 11, color: '#9a9a9a' }}>
+                <span aria-hidden style={{ flexShrink: 0, width: 7, height: 7, borderRadius: '50%', background: transaction.category ? categoryColor(transaction.category) : '#3f3f3f' }} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {[transaction.category ? categoryLabel(transaction.category) : t('noCategory'), getTransactionDay(transaction.date) ? `${t('dayPlaceholder')} ${getTransactionDay(transaction.date)}` : null, getOwnerLabel(transaction.owner)].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            )}
+            {openTransactionId === transaction.id && <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 5, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                 <span style={{ fontSize: 10, color: '#8b8b8b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('dayPlaceholder')}</span>
                 <input inputMode="numeric" pattern="[0-9]*" aria-label={`${t('transactionDayAria')} — ${transaction.merchant}`} placeholder="--" value={getTransactionDay(transaction.date) ?? ''} onChange={(event) => updateTransaction(transaction.id, { date: setTransactionDay(transaction.date, parseInt(event.target.value) || undefined, invoiceMonthIndex(transaction.id)) })} style={{ ...fieldStyle, width: 42, padding: '5px 6px', fontSize: 11, textAlign: 'center' }} />
@@ -410,8 +420,8 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
               </select>
               {transaction.owner === 'THIRD_PARTY' && <input value={transaction.thirdPartyName ?? ''} onChange={(event) => updateTransaction(transaction.id, { thirdPartyName: event.target.value })} placeholder={t('who')} style={{ ...fieldStyle, width: 130, padding: '5px 8px', fontSize: 11 }} />}
               <span className="cc-owner-badge" style={{ fontSize: 10, color: '#9a9a9a' }}>{getOwnerLabel(transaction.owner)}</span>
-            </div>
-            {transaction.owner === 'SHARED' && (
+            </div>}
+            {openTransactionId === transaction.id && transaction.owner === 'SHARED' && (
               <details style={{ marginTop: 8, minWidth: 0, padding: '0 10px 10px', borderBottom: '1px solid #202020' }}>
                 <summary style={{ cursor: 'pointer', color: '#9a9a9a', fontSize: 11 }}>
                   {locale === 'en' ? 'Edit equal split' : 'Editar rateio igual'}
@@ -442,9 +452,9 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
               </details>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto', flex: '0 0 auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flex: '0 0 auto' }}>
             <strong className={transaction.type === 'REFUND' ? 'cc-amount-refund' : 'cc-amount'} style={{ fontSize: 14, color: transaction.type === 'REFUND' ? '#10b981' : '#d4d4d4', whiteSpace: 'nowrap' }}>{hideValues ? '••••' : formatMoney(centsToAmount(transaction.amountCents))}</strong>
-            <button
+            {openTransactionId === transaction.id && <button
               type="button"
               title={t('removeTransaction')}
               aria-label={`${t('removeTransaction')} ${transaction.merchant}`}
@@ -453,6 +463,16 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
               style={{ background: 'transparent', border: '1px solid #2a1a1a', borderRadius: 6, color: '#e57373', cursor: 'pointer', width: 36, height: 36, fontSize: 18, lineHeight: 1 }}
             >
               ×
+            </button>}
+            <button
+              type="button"
+              className="cc-transaction-toggle"
+              aria-expanded={openTransactionId === transaction.id}
+              aria-label={`${openTransactionId === transaction.id ? (locale === 'en' ? 'Close edit' : 'Fechar edição') : (locale === 'en' ? 'Edit' : 'Editar')} — ${transaction.merchant}`}
+              onClick={() => setOpenTransactionId((current) => current === transaction.id ? null : transaction.id)}
+              style={{ background: 'transparent', border: 'none', color: '#8b8b8b', cursor: 'pointer', width: 36, height: 44, margin: '-6px -8px -6px 0', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: openTransactionId === transaction.id ? 'rotate(180deg)' : 'none', transition: 'transform 320ms cubic-bezier(0.34, 1.4, 0.64, 1)' }}><path d="M6 9l6 6 6-6" /></svg>
             </button>
           </div>
         </div>
@@ -740,9 +760,9 @@ export const CreditCardView: React.FC<Props> = ({
   // resto do mês chega na tela sem rolar 40 linhas. Sem cartão, continua a lista de sempre.
   const groupedBars = paymentCards.length > 0 && invoiceBars.length > 0;
   // Cada barra já traz o total daquele cartão, então a soma repetida é ruído: "todas as faturas"
-  // só serve para somar mais de uma, e "minha parte" só existe quando a fatura é dividida.
+  // só serve para somar mais de uma. "Minha parte a pagar" já aparece no seletor do topo da aba,
+  // então o bloco repetido saiu.
   const summaryTiles = [
-    { label: t('myInvoiceShare'), cents: charges.personalCents, hint: t('myInvoiceShareHint') },
     ...(invoiceBars.length > 1 ? [{ label: t('totalAllInvoices'), cents: charges.totalCents, hint: t('totalAllInvoicesHint') }] : []),
   ];
 

@@ -511,3 +511,159 @@ body[data-theme='light'] .spending-insights .spending-day.spending-day-refund {
     stroke-dashoffset: 0;
   }
 }
+
+/* ─── Visualizações em cards deslizáveis ─────────────────────────────── */
+.spending-carousel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.spending-carousel-nav {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--tabs, 4), minmax(0, 1fr));
+  padding: 3px;
+  border: 1px solid var(--spending-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--spending-surface) 60%, transparent);
+}
+
+/* Destaque que desliza até a aba ativa */
+.spending-carousel-pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--tabs, 4));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--spending-accent) 16%, var(--spending-surface));
+  border: 1px solid color-mix(in srgb, var(--spending-accent) 45%, transparent);
+  box-sizing: border-box;
+  transform: translateX(calc(var(--active, 0) * 100%));
+  transition: transform 460ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  pointer-events: none;
+}
+
+.spending-carousel-tab {
+  position: relative;
+  min-height: 38px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--spending-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 200ms ease, transform 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.spending-carousel-tab[aria-selected='true'] { color: var(--spending-text); }
+.spending-carousel-tab:active { transform: scale(0.95); }
+
+.spending-carousel-dots {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+.spending-carousel-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--spending-border);
+  transition: width 350ms cubic-bezier(0.34, 1.4, 0.64, 1), background-color 250ms ease;
+}
+.spending-carousel-dots span.is-active {
+  width: 18px;
+  background: var(--spending-muted);
+}
+
+.spending-carousel-track {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  transition: height 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.spending-carousel-track::-webkit-scrollbar { display: none; }
+
+.spending-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  transition: opacity 300ms ease;
+}
+.spending-carousel-slide[aria-hidden='true'] { opacity: 0.35; }
+
+.spending-carousel-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--spending-muted);
+  text-align: center;
+}
+
+/* Calendário: cabeçalho com o botão Ver tudo / Ver menos */
+.spending-daily-heading-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.spending-expand { min-height: 32px; padding: 0 10px; }
+
+/* Dentro do carrossel o calendário cabe na largura do telefone, sem rolagem lateral própria */
+.spending-carousel .spending-calendar { overflow-x: visible; padding: 2px 0; }
+.spending-carousel .spending-weekdays,
+.spending-carousel .spending-days {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
+  gap: 4px;
+}
+.spending-carousel .spending-day { min-width: 0; }
+.spending-carousel .spending-day-value { font-size: 10px; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.spending-calendar.is-compact .spending-day {
+  min-height: 46px;
+  padding: 5px 2px;
+  gap: 1px;
+}
+.spending-calendar.is-compact .spending-day-value {
+  font-size: 10px;
+  overflow-wrap: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* O dia fica mais forte quanto mais você gastou nele: o mês vai "acendendo" conforme passa */
+.spending-day-recorded {
+  background: color-mix(in srgb, var(--spending-accent) calc(var(--day-heat, 0) * 100%), var(--spending-surface));
+}
+
+@media (max-width: 360px) {
+  .spending-carousel .spending-weekdays,
+  .spending-carousel .spending-days { gap: 2px; }
+  .spending-carousel-tab { font-size: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spending-carousel-track,
+  .spending-carousel-pill,
+  .spending-carousel-tab,
+  .spending-carousel-dots span,
+  .spending-carousel-slide { transition: none; }
+}
+.spending-carousel .spending-calendar:not(.is-compact) .spending-day-value { font-size: 9px; letter-spacing: -0.02em; }

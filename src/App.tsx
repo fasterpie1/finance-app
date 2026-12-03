@@ -20,6 +20,7 @@ import { CardSpendingChart } from './components/CardSpendingChart';
 import { SpendingPace } from './components/SpendingPace';
 import { DailySpendingChart } from './components/DailySpendingChart';
 import { MonthlySpendingInsights } from './components/MonthlySpendingInsights';
+import { SpendingCarousel } from './components/SpendingCarousel';
 import './components/SpendingInsights.css';
 import { RecurringChargesNotice } from './components/RecurringChargesNotice';
 import { PriceChangeNotice } from './components/PriceChangeNotice';
@@ -1128,14 +1129,18 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         return (
           <CollapsibleSection key="chart" title={t('spendingViews')} isOpen={isSectionOpen('chart_v2', true)} onToggle={() => toggleSection('chart_v2')} hideValues={hideValues} editMode={editMode}>
             <SpendingPace month={db.selectedMonth} months={db.months} hideValues={hideValues} />
-            <div style={{ height: 1, background: '#1a1a1a', margin: '18px 0' }} />
-            <DailySpendingChart key={`daily:${db.selectedMonthId}`} month={db.selectedMonth} hideValues={hideValues} />
-            <div style={{ height: 1, background: '#1a1a1a', margin: '18px 0' }} />
-            <CardSpendingChart months={db.months} selectedMonthName={db.selectedMonth.name} selectedMonthYear={db.selectedMonth.year} hideValues={hideValues} />
-            <div style={{ height: 1, background: '#1a1a1a', margin: '18px 0' }} />
-            <CategoryChart key={`category:${db.selectedMonthId}`} month={db.selectedMonth} bills={db.selectedMonth.bills} invoices={db.selectedMonth.creditCardInvoices} previousMonths={previousChartMonths} hideValues={hideValues} />
-            <div style={{ height: 1, background: '#1a1a1a', margin: '18px 0' }} />
-            <MonthlySpendingInsights key={`insights:${db.selectedMonthId}`} month={db.selectedMonth} months={db.months} hideValues={hideValues} />
+            <div style={{ height: 1, background: '#1a1a1a', margin: '14px 0' }} />
+            <SpendingCarousel
+              storageKey="financa_spending_carousel_v1"
+              ariaLabel={t('spendingViews')}
+              swipeHint={locale === 'en' ? 'Swipe sideways to see the other views' : 'Deslize para o lado para ver as outras visualizações'}
+              slides={[
+                { id: 'categories-over-time', label: locale === 'en' ? 'Over time' : 'No tempo', content: <CardSpendingChart months={db.months} selectedMonthName={db.selectedMonth.name} selectedMonthYear={db.selectedMonth.year} hideValues={hideValues} /> },
+                { id: 'daily', label: locale === 'en' ? 'By day' : 'Por dia', content: <DailySpendingChart key={`daily:${db.selectedMonthId}`} month={db.selectedMonth} hideValues={hideValues} /> },
+                { id: 'categories', label: locale === 'en' ? 'Categories' : 'Categorias', content: <CategoryChart key={`category:${db.selectedMonthId}`} month={db.selectedMonth} bills={db.selectedMonth.bills} invoices={db.selectedMonth.creditCardInvoices} previousMonths={previousChartMonths} hideValues={hideValues} /> },
+                { id: 'changes', label: locale === 'en' ? 'Changes' : 'Mudanças', content: <MonthlySpendingInsights key={`insights:${db.selectedMonthId}`} month={db.selectedMonth} months={db.months} hideValues={hideValues} /> },
+              ]}
+            />
           </CollapsibleSection>
         );
 

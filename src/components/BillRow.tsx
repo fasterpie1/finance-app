@@ -54,6 +54,9 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
   const inputRef = useRef<HTMLInputElement>(null);
   const [hovered, setHovered] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
+  // Linha compacta: ações e ajustes aparecem só ao tocar em "mais" (ou ao editar a divisão).
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const showDetails = detailsOpen || splitOpen || editField === 'type';
   const [splitNames, setSplitNames] = useState<string[]>(bill.thirdPartyNames ?? ['']);
   const [splitShares, setSplitShares] = useState<ThirdPartyShare[] | undefined>(bill.thirdPartyShares);
   const [splitMode, setSplitMode] = useState<ThirdPartySplitMode>(bill.thirdPartySplitMode ?? 'equal');
@@ -214,7 +217,7 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
       <div aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: categoryColor(bill.category), flexShrink: 0, opacity: 0.8 }} />
 
       {/* Nome */}
-      <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div className="bill-row-main" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {editField === 'name' ? (
             <input ref={inputRef} value={editStr} onChange={(e) => setEditStr(e.target.value)} onBlur={commit} onKeyDown={onKeyDown} style={{ ...editInputStyle, width: 160, fontWeight: 600 }} />
@@ -249,11 +252,11 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
                   {t('dueDate')} {bill.dueDay}
                 </span>
               )}
-              <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
+              {showDetails && <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>}
             </>
           )}
 
-          {editField === 'type' ? (
+          {showDetails && (editField === 'type' ? (
             <select autoFocus value={bill.type} onChange={(e) => { onSave({ ...bill, type: e.target.value as BillType }); setEditField(null); }} onBlur={() => setEditField(null)} style={{ ...editInputStyle, fontSize: 11, padding: '1px 5px' }}>
               {(Object.keys(BILL_TYPE_LABELS) as BillType[]).map((type) => (
                 <option key={type} value={type}>{typeLabel(type)}</option>
@@ -263,10 +266,10 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
             <span role="button" tabIndex={0} onClick={() => setEditField('type')} onKeyDown={openEditOnKey(() => setEditField('type'))} style={{ fontSize: 10, color: '#8b8b8b', cursor: 'pointer' }}>
               {typeLabel(bill.type)}
             </span>
-          )}
+          ))}
 
           {/* Tag Cartão — para contas fixas vinculadas ao cartão */}
-          {showCreditCardToggle && (
+          {showCreditCardToggle && showDetails && (
             <>
               <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
               <span
@@ -294,7 +297,7 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
             </>
           )}
           {/* Qual cartão cobra a conta: o mesmo seletor do lançamento, cartão novo nasce aqui. */}
-          {showCardPicker && (
+          {showCardPicker && showDetails && (
             <CardSelect
               userId={userId}
               cards={paymentCards ?? []}
@@ -306,15 +309,42 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
             />
           )}
           {/* Indicador visual quando está no cartão (fora do modo edit) */}
-          {!showCardPicker && !showCreditCardToggle && bill.isOnCreditCard && (
+          {(!showDetails || (!showCardPicker && !showCreditCardToggle)) && bill.isOnCreditCard && (
             <>
               <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
               <span className="theme-chip-card is-linked" style={{ fontSize: 9, fontWeight: 600, color: '#60a5fa', background: '#111520', border: '1px solid #1e2a3e', borderRadius: 4, padding: '1px 6px' }}>💳</span>
             </>
           )}
         </div>
+      </div>
+
+      {/* Valor */}
+      {editField === 'amount' ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+          <span style={{ fontSize: 11, color: '#8b8b8b' }}>{currencySymbol}</span>
+          <input ref={inputRef} inputMode="decimal" pattern="[0-9.,]*" value={editStr} onChange={(e) => setEditStr(e.target.value.replace(/[^0-9.,]/g, ''))} onBlur={commit} onKeyDown={onKeyDown} style={{ ...editInputStyle, width: 90, fontWeight: 700, fontSize: 14 }} />
+        </div>
+      ) : (
+        <span className={bill.isPaid ? 'privacy-mask theme-value-green' : 'privacy-mask'} role="button" tabIndex={0} onClick={() => startEdit('amount')} onKeyDown={openEditOnKey(() => startEdit('amount'))} style={{ fontSize: 14, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : (bill.isPaid ? '#10b981' : '#d4d4d4'), flexShrink: 0, cursor: 'text', letterSpacing: '-0.01em', transition: 'color 0.2s' }}>
+          {hideValues ? '••••' : formatMoney(bill.amount)}
+        </span>
+      )}
+      <button type="button"
+        className="bill-row-more"
+        onClick={() => { if (showDetails) { setSplitOpen(false); setDetailsOpen(false); } else setDetailsOpen(true); }}
+        aria-expanded={showDetails}
+        aria-label={showDetails ? `${locale === 'en' ? 'Fewer options' : 'Menos opções'} — ${bill.name}` : `${locale === 'en' ? 'More options' : 'Mais opções'} — ${bill.name}`}
+        title={showDetails ? (locale === 'en' ? 'Fewer options' : 'Menos opções') : (locale === 'en' ? 'More options' : 'Mais opções')}
+        style={{ background: 'transparent', border: 'none', borderRadius: 6, color: '#8b8b8b', cursor: 'pointer', padding: 0, width: 36, height: 44, margin: '-6px -8px -6px -4px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: showDetails ? 'rotate(180deg)' : 'none', transition: 'transform 320ms cubic-bezier(0.34, 1.4, 0.64, 1)' }}>
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {showDetails && (
+        <div className="bill-row-details" style={{ flexBasis: '100%', minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingLeft: 30 }}>
         {showSplitToggle && (
-          <div style={{ marginTop: 6 }}>
+          <div style={{ minWidth: 0 }}>
             <button type="button" onClick={openSplitEditor} aria-expanded={splitOpen}
               style={{ minHeight: 34, padding: '5px 8px', borderRadius: 5, border: '1px solid #252525', background: '#151515', color: bill.thirdPartyNames?.length || bill.thirdPartyShares?.length ? '#93c5fd' : '#9a9a9a', cursor: 'pointer', font: 'inherit', fontSize: 10 }}>
               {bill.thirdPartyNames?.length || bill.thirdPartyShares?.length ? splitLabel.edit : splitLabel.add}
@@ -354,32 +384,15 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
           </div>
         )}
         {onCalendarReminder && !bill.isPaid && (
-          <div style={{ marginTop: 2, alignSelf: 'flex-start' }}>
+          <div>
             <CalendarReminderButton added={Boolean(bill.calendarEventId)} loading={calendarReminderLoading} onClick={onCalendarReminder} />
           </div>
         )}
-      </div>
-
-      {/* Valor */}
-      {editField === 'amount' ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-          <span style={{ fontSize: 11, color: '#8b8b8b' }}>{currencySymbol}</span>
-          <input ref={inputRef} inputMode="decimal" pattern="[0-9.,]*" value={editStr} onChange={(e) => setEditStr(e.target.value.replace(/[^0-9.,]/g, ''))} onBlur={commit} onKeyDown={onKeyDown} style={{ ...editInputStyle, width: 90, fontWeight: 700, fontSize: 14 }} />
-        </div>
-      ) : (
-        <span className={bill.isPaid ? 'privacy-mask theme-value-green' : 'privacy-mask'} role="button" tabIndex={0} onClick={() => startEdit('amount')} onKeyDown={openEditOnKey(() => startEdit('amount'))} style={{ fontSize: 14, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : (bill.isPaid ? '#10b981' : '#d4d4d4'), flexShrink: 0, cursor: 'text', letterSpacing: '-0.01em', transition: 'color 0.2s' }}>
-          {hideValues ? '••••' : formatMoney(bill.amount)}
-        </span>
-      )}
-      {editError && <div role="alert" style={{ flexBasis: '100%', color: '#f87171', fontSize: 11 }}>{editError}</div>}
-
-      {/* Deletar — ícone sempre visível e alvo de 44px: invisível só no hover
-          quebrava o uso por toque e o botão não tinha nome acessível. */}
       <button type="button"
         onClick={onDelete}
         aria-label={t('deleteBill')}
         title={t('deleteBill')}
-        style={{ background: 'transparent', border: 'none', borderRadius: 6, color: '#8b8b8b', cursor: 'pointer', padding: 0, width: 44, height: 44, fontSize: 12, transition: 'color 0.15s', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        style={{ marginLeft: 'auto', background: 'transparent', border: 'none', borderRadius: 6, color: '#8b8b8b', cursor: 'pointer', padding: 0, width: 44, height: 44, fontSize: 12, transition: 'color 0.15s', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = '#ef4444'; }}
         onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = '#8b8b8b'; }}
       >
@@ -387,6 +400,12 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
           <path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
         </svg>
       </button>
+        </div>
+      )}
+      {editError && <div role="alert" style={{ flexBasis: '100%', color: '#f87171', fontSize: 11 }}>{editError}</div>}
+
+      {/* Deletar — ícone sempre visível e alvo de 44px: invisível só no hover
+          quebrava o uso por toque e o botão não tinha nome acessível. */}
     </div>
   );
 };

@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
+import { safeSetItem } from '../services/safeStorage';
 import { usePreferences, type AppLocale } from '../i18n';
 import { getMonthIndex, type BudgetMonth } from '../types';
 import { centsToAmount } from '../services/cardTransactions';
@@ -31,6 +32,10 @@ const copy: Record<AppLocale, Record<string, string>> = {
     open: 'Ver lançamentos',
     hint: 'Toque em um dia com registros para ver os lançamentos abaixo.',
     future: 'Mês não iniciado. Os valores são registros, não gastos já realizados.',
+    expand: 'Ver tudo',
+    collapse: 'Ver menos',
+    expandLabel: 'Mostrar o calendário completo com notas e itens fora do calendário',
+    collapseLabel: 'Mostrar o calendário compacto',
   },
   en: {
     title: 'Daily spending',
@@ -51,16 +56,35 @@ const copy: Record<AppLocale, Record<string, string>> = {
     open: 'View transactions',
     hint: 'Tap a day with records to see its transactions below.',
     future: 'This month has not started. Amounts are records, not spending already incurred.',
+    expand: 'Show all',
+    collapse: 'Show less',
+    expandLabel: 'Show the full calendar with notes and items outside it',
+    collapseLabel: 'Show the compact calendar',
   },
 };
 
 const sources: ChartSource[] = ['all', 'card', 'account'];
+const EXPANDED_KEY = 'financa_daily_expanded_v1';
+
+function loadExpanded() {
+  try { return localStorage.getItem(EXPANDED_KEY) === '1'; } catch { return false; }
+}
+
+/** Valor curto para a célula compacta: sem centavos e com "k" a partir de mil (o valor exato fica nos detalhes do dia). */
+function shortAmount(cents: number, locale: AppLocale) {
+  const value = Math.abs(cents) / 100;
+  const sign = cents < 0 ? '−' : '';
+  if (value >= 1000) return `${sign}${(value / 1000).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { maximumFractionDigits: 1 })}k`;
+  return `${sign}${Math.round(value).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR')}`;
+}
 
 export function DailySpendingChart({ month, hideValues = false }: Props) {
   const { t, formatMoney, formatMonthFull, locale } = usePreferences();
   const text = copy[locale];
   const id = useId();
   const [source, setSource] = useState<ChartSource>('all');
+  const [expanded, setExpanded] = useState(loadExpanded);
+  const toggleExpanded = () => setExpanded((value) => { safeSetItem(EXPANDED_KEY, value ? '0' : '1'); return !value; });
   const [selection, setSelection] = useState<{ scope: string; date: string } | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const scope = `${month.id}:${month.year}:${month.name}:${source}`;
@@ -83,6 +107,7 @@ export function DailySpendingChart({ month, hideValues = false }: Props) {
   const weekdayFormatter = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : locale, { weekday: 'short', timeZone: 'UTC' });
   const firstWeekday = daily.days.length ? new Date(`${daily.days[0].date}T12:00:00Z`).getUTCDay() : 0;
   const money = (cents: number) => hideValues ? '••••' : formatMoney(centsToAmount(cents));
+  const maxDayCents = Math.max(1, ...daily.days.map((day) => Math.max(0, day.cents)));
   const closeDetails = () => {
     setSelection(null);
     if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true });
@@ -92,7 +117,12 @@ export function DailySpendingChart({ month, hideValues = false }: Props) {
     <section className="spending-insights spending-daily" aria-labelledby={`${id}-title`}>
       <div className="spending-heading">
         <h3 id={`${id}-title`} className="spending-title">{text.title}</h3>
-        <span className="spending-note">{formatMonthFull(month.name, month.year)}</span>
+        <span className="spending-daily-heading-side">
+          <span className="spending-note">{formatMonthFull(month.name, month.year)}</span>
+          <button type="button" className="spending-button spending-expand" aria-expanded={expanded} aria-label={expanded ? text.collapseLabel : text.expandLabel} onClick={toggleExpanded}>
+            {expanded ? text.collapse : text.expand}
+          </button>
+        </span>
       </div>
       <div className="spending-source-toggle" role="group" aria-label={t('chartSourceToggleLabel')}>
         {sources.map((option) => (
@@ -105,12 +135,12 @@ export function DailySpendingChart({ month, hideValues = false }: Props) {
         <span className="spending-note">{text.total}</span>
         <strong className="spending-money spending-headline" aria-label={hideValues ? text.hidden : undefined}>{money(daily.totalCents)}</strong>
       </div>
-      <p className="spending-note">{text.basis}</p>
+      {expanded && <p className="spending-note">{text.basis}</p>}
       {futureMonth && <p className="spending-notice" role="note">{text.future}</p>}
-      <p className="spending-note" aria-live="polite">{text.coverage.replace('{included}', String(includedCount)).replace('{total}', String(entries.length))}</p>
+      {expanded && <p className="spending-note" aria-live="polite">{text.coverage.replace('{included}', String(includedCount)).replace('{total}', String(entries.length))}</p>}
       {includedCount === 0 && <p className="spending-empty">{text.empty}</p>}
       {daily.days.length > 0 && (
-        <div className="spending-calendar" aria-label={text.title}>
+        <div className={`spending-calendar${expanded ? '' : ' is-compact'}`} aria-label={text.title}>
           <div className="spending-weekdays" aria-hidden="true">
             {Array.from({ length: 7 }, (_, index) => <span key={index}>{weekdayFormatter.format(new Date(Date.UTC(2024, 0, 7 + index)))}</span>)}
           </div>
@@ -127,7 +157,10 @@ export function DailySpendingChart({ month, hideValues = false }: Props) {
                   key={day.date}
                   type="button"
                   className={`spending-day${upcoming ? ' spending-day-upcoming' : ''}${hasEntries ? ' spending-day-recorded' : ''}${!hideValues && day.cents < 0 ? ' spending-day-refund' : ''}`}
-                  style={index === 0 ? { gridColumnStart: firstWeekday + 1 } : undefined}
+                  style={{
+                    ...(index === 0 ? { gridColumnStart: firstWeekday + 1 } : {}),
+                    ...(hasEntries && !hideValues && day.cents > 0 ? { '--day-heat': String(Math.round((0.12 + 0.5 * (day.cents / maxDayCents)) * 100) / 100) } : {}),
+                  } as CSSProperties}
                   aria-label={`${dateLabel}. ${status ? `${status}. ` : ''}${description}`}
                   aria-current={inProgress && day.day === today.getDate() ? 'date' : undefined}
                   aria-expanded={hasEntries ? selected : undefined}
@@ -141,8 +174,8 @@ export function DailySpendingChart({ month, hideValues = false }: Props) {
                   }}
                 >
                   <span className="spending-day-number">{day.day}</span>
-                  <span className="spending-day-value">{hasEntries ? money(day.cents) : '—'}</span>
-                  {upcoming && <span className="spending-day-status">{hasEntries ? text.recorded : text.upcoming}</span>}
+                  <span className="spending-day-value">{hasEntries ? (hideValues ? '••' : expanded ? (centsToAmount(day.cents)).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : shortAmount(day.cents, locale)) : '—'}</span>
+                  {upcoming && expanded && <span className="spending-day-status">{hasEntries ? text.recorded : text.upcoming}</span>}
                 </button>
               );
             })}
@@ -150,7 +183,7 @@ export function DailySpendingChart({ month, hideValues = false }: Props) {
         </div>
       )}
       {includedCount > 0 && <p className="spending-note">{text.hint}</p>}
-      <div className="spending-exclusions">
+      {expanded && <div className="spending-exclusions">
         <h4 className="spending-note">{text.excluded}</h4>
         <dl className="spending-exclusion-list">
           {exclusions.map((item) => (
@@ -160,7 +193,7 @@ export function DailySpendingChart({ month, hideValues = false }: Props) {
             </div>
           ))}
         </dl>
-      </div>
+      </div>}
       {selectedDay && (
         <div id={`${id}-details`}>
           <SpendingDetails key={`${scope}:${selectedDay.date}`} title={`${text.title} · ${dateFormatter.format(new Date(`${selectedDay.date}T12:00:00Z`))}`} entries={selectedDay.entries} hideValues={hideValues} onClose={closeDetails} />

@@ -341,6 +341,7 @@ html { scroll-behavior: smooth; }
 /* Seções: abrem crescendo de verdade (a página abaixo desliza junto) */
 .app-section-body.is-open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   animation: smooth-section-grow 420ms var(--smooth-out) both;
 }
