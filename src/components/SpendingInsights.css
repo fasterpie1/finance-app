@@ -659,6 +659,12 @@ body[data-theme='light'] .spending-insights .spending-day.spending-day-refund {
   .spending-carousel-tab { font-size: 11px; }
 }
 
+@media (max-width: 520px) {
+  .spending-carousel-slide { scroll-snap-stop: normal; }
+  .spending-carousel-track { transition-duration: 180ms; }
+  .spending-carousel-slide { transition-duration: 140ms; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spending-carousel-track,
   .spending-carousel-pill,
