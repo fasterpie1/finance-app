@@ -127,7 +127,7 @@ function invalidCalendarField(body: CalendarBody): string | null {
   if (body.time_max !== undefined && (typeof body.time_max !== 'string' || !ISO_DATE_TIME.test(body.time_max))) return 'Fim do período inválido.';
   if (body.query !== undefined && (typeof body.query !== 'string' || body.query.length > 200)) return 'Busca inválida.';
   if (body.reminder_minutes !== undefined && (typeof body.reminder_minutes !== 'number' || !Number.isFinite(body.reminder_minutes))) return 'Aviso inválido.';
-  if (body.event_id !== undefined && (typeof body.event_id !== 'string' || !/^[\w@-]{1,200}$/.test(body.event_id))) return 'Evento inválido.';
+  if (body.event_id !== undefined && (typeof body.event_id !== 'string' || body.event_id.length > MAX_EVENT_ID_CHARS || !/^[\w@-]+$/.test(body.event_id))) return 'Evento inválido.';
   return null;
 }
 
