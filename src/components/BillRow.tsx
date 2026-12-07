@@ -6,7 +6,7 @@ import {
   type ThirdPartySplitMode,
   BILL_TYPE_LABELS,
 } from '../types';
-import { amountToCents, isOnCreditCardBill, isValidThirdPartyAllocation, isValidThirdPartyNames } from '../services/cardTransactions';
+import { amountToCents, centsToAmount, getBillPersonalAmountCents, getBillThirdPartyShares, isOnCreditCardBill, isValidThirdPartyAllocation, isValidThirdPartyNames } from '../services/cardTransactions';
 import { type PaymentCard, resolveBillCardId } from '../services/paymentCards';
 import { CalendarReminderButton } from './CalendarReminderButton';
 import { CardSelect } from './CardSelect';
@@ -57,6 +57,7 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
   // Linha compacta: ações e ajustes aparecem só ao tocar em "mais" (ou ao editar a divisão).
   const [detailsOpen, setDetailsOpen] = useState(false);
   const showDetails = detailsOpen || splitOpen || editField === 'type';
+  const billShares = getBillThirdPartyShares(bill);
   const [splitNames, setSplitNames] = useState<string[]>(bill.thirdPartyNames ?? ['']);
   const [splitShares, setSplitShares] = useState<ThirdPartyShare[] | undefined>(bill.thirdPartyShares);
   const [splitMode, setSplitMode] = useState<ThirdPartySplitMode>(bill.thirdPartySplitMode ?? 'equal');
@@ -239,6 +240,14 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
           ) : (
             <span className="theme-category-pill" role="button" tabIndex={0} onClick={() => setEditField('category')} onKeyDown={openEditOnKey(() => setEditField('category'))} style={{ fontSize: 10, color: '#8b8b8b', background: '#151515', border: '1px solid #1e1e1e', borderRadius: 4, padding: '1px 6px', cursor: 'pointer' }}>
               {categoryLabel(bill.category)}
+            </span>
+          )}
+
+          {/* Conta dividida: o valor à direita é o total cobrado; aqui fica com quem e quanto é meu. */}
+          {billShares.length > 0 && (
+            <span className="bill-split-chip" style={{ order: 99, flexBasis: '100%', fontSize: 10, color: '#a78bfa' }}>
+              {locale === 'en' ? 'With' : 'Com'} {billShares.map((share) => share.personName).join(', ')}
+              {' · '}{locale === 'en' ? 'your share' : 'sua parte'} {hideValues ? '••••' : formatMoney(centsToAmount(getBillPersonalAmountCents(bill)))}
             </span>
           )}
 

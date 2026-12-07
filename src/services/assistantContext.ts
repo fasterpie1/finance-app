@@ -1,5 +1,7 @@
 import { MONTH_NAMES, MONTH_NAMES_EN, type Bill, type BudgetMonth, type CategoryId, type CreditCardInvoice, type CreditCardTransaction } from '../types';
 import {
+  getBillThirdPartyShares,
+  splitInvoicesByBills,
   applyCardBillSplit,
   centsToAmount,
   getBillPersonalAmountCents,
@@ -121,13 +123,14 @@ export function buildOverviewSection(universe: AssistantUniverse): string {
     const charges = getCardCharges(invoices, month.bills);
     const plainBills = month.bills.filter((bill) => !isOnCreditCardBill(bill));
     const plainTotal = plainBills.reduce((sum, bill) => sum + bill.amount, 0);
+    const plainMine = centsToAmount(plainBills.reduce((sum, bill) => sum + getBillPersonalAmountCents(bill), 0));
     const plainPaid = plainBills.filter((bill) => bill.isPaid).reduce((sum, bill) => sum + bill.amount, 0);
     const perCard = getCardMonthTotalsCents(invoices, month.bills, cards)
       .filter((entry) => entry.cents !== 0)
       .map((entry) => `${entry.cardId ? getInvoiceCardLabel({ cardId: entry.cardId }, cards) || 'cartão removido' : 'sem cartão'} ${money(centsToAmount(entry.cents))}`)
       .join(', ');
     const mark = ` [${describeMonthStatus(month)}${month.id === universe.selectedMonth.id ? ', aberto na tela' : ''}]`;
-    return `- ${monthLabel(month)}${mark}: entrada ${money(month.income)} | contas fora do cartão ${money(plainTotal)} (pagas ${money(plainPaid)}) | fatura ${money(centsToAmount(charges.totalCents))} (minha parte ${money(centsToAmount(charges.personalCents))})${perCard ? ` | por cartão: ${perCard}` : ''} | ${invoices.reduce((sum, invoice) => sum + invoice.transactions.length, 0)} lançamentos no cartão`;
+    return `- ${monthLabel(month)}${mark}: entrada ${money(month.income)} | contas fora do cartão ${money(plainTotal)}${Math.abs(plainMine - plainTotal) >= 0.005 ? ` (minha parte ${money(plainMine)})` : ''} (pagas ${money(plainPaid)}) | fatura ${money(centsToAmount(charges.totalCents))} (minha parte ${money(centsToAmount(charges.personalCents))})${perCard ? ` | por cartão: ${perCard}` : ''} | ${invoices.reduce((sum, invoice) => sum + invoice.transactions.length, 0)} lançamentos no cartão`;
   });
   return `MESES CADASTRADOS (visão geral — o detalhe linha a linha só vem quando você pedir):\n${lines.join('\n')}`;
 }
@@ -347,7 +350,7 @@ function buildCategoryComparisonSection(
 
 function answerAssistantCategoryDetails(category: string, month: BudgetMonth, universe: AssistantUniverse, t: (key: string, params?: Record<string, string | number>) => string): string {
   const matches = (value: CategoryId) => normalize(universe.categoryLabel(value)) === normalize(category);
-  const transactions = sortInvoiceTransactions((month.creditCardInvoices ?? []).flatMap((invoice) => invoice.transactions)
+  const transactions = sortInvoiceTransactions(splitInvoicesByBills(month.creditCardInvoices ?? [], month.bills).invoices.flatMap((invoice) => invoice.transactions)
     .filter((transaction) => transaction.type !== 'PAYMENT' && transaction.category && matches(transaction.category)));
   const transactionRows = transactions.map((transaction) => (
     `- ${transaction.merchant}: ${universe.money(centsToAmount(getChargeImpactCents(transaction)))} bruto, ${universe.money(centsToAmount(getPersonalImpactCents(transaction)))} minha parte${transaction.date ? `, ${transaction.date}` : ''}`
@@ -357,7 +360,7 @@ function answerAssistantCategoryDetails(category: string, month: BudgetMonth, un
     ...month.bills.filter((bill) => !isOnCreditCardBill(bill)),
   ].filter((bill) => matches(bill.category));
   const billRows = billDetails.map((bill) => (
-    `- ${bill.name}: ${universe.money(bill.amount)}${bill.isPaid ? ', paga' : ', pendente'}${bill.dueDay ? `, dia ${bill.dueDay}` : ''}`
+    `- ${bill.name}: ${universe.money(bill.amount)}${billSplitNote(bill, universe.money)}${bill.isPaid ? ', paga' : ', pendente'}${bill.dueDay ? `, dia ${bill.dueDay}` : ''}`
   ));
   const rows = [...transactionRows, ...billRows];
   const totals = getAssistantCategoryTotals(month, universe).find((entry) => normalize(entry.label) === normalize(category));
@@ -522,6 +525,13 @@ function answerAssistantChartQuestion(question: string, universe: AssistantUnive
   return t('assistantChartOverview', { month: monthLabel(selectedMonth), categoryHighlights, cardTrends });
 }
 
+/** Conta dividida: a IA precisa saber que só uma parte é minha e com quem o resto fica. */
+function billSplitNote(bill: Bill, money: (amount: number) => string): string {
+  const shares = getBillThirdPartyShares(bill);
+  if (shares.length === 0) return '';
+  return ` (dividida; minha parte ${money(centsToAmount(getBillPersonalAmountCents(bill)))}; ${shares.map((share) => `${share.personName} ${money(centsToAmount(share.amountCents))}`).join(', ')})`;
+}
+
 function buildBillLines(month: BudgetMonth, universe: AssistantUniverse, categoryFilter?: string, maxLines = MAX_DETAIL_LINES): string {
   const bills = [...month.bills]
     .filter((bill) => !categoryFilter || normalize(universe.categoryLabel(bill.category)) === normalize(categoryFilter))
@@ -532,7 +542,7 @@ function buildBillLines(month: BudgetMonth, universe: AssistantUniverse, categor
     const payment = isOnCreditCardBill(bill)
       ? `no cartão ${getInvoiceCardLabel({ cardId: resolveBillCardId(bill, universe.cards) }, universe.cards) || '(sem cartão identificado)'}`
       : 'fora do cartão';
-    return `- ${bill.name} (${universe.categoryLabel(bill.category)}) ${universe.money(bill.amount)} — dia ${bill.dueDay}${bill.installmentCurrent && bill.installmentTotal && bill.installmentTotal > 1 ? ` — parcela ${bill.installmentCurrent}/${bill.installmentTotal}` : ''} — ${payment} — ${bill.isPaid ? 'paga' : 'pendente'}`;
+    return `- ${bill.name} (${universe.categoryLabel(bill.category)}) ${universe.money(bill.amount)}${billSplitNote(bill, universe.money)} — dia ${bill.dueDay}${bill.installmentCurrent && bill.installmentTotal && bill.installmentTotal > 1 ? ` — parcela ${bill.installmentCurrent}/${bill.installmentTotal}` : ''} — ${payment} — ${bill.isPaid ? 'paga' : 'pendente'}`;
   }).join('\n')}${bills.length > shown.length ? `\n- (+${bills.length - shown.length} contas não detalhadas, já contadas nos totais por categoria)` : ''}`;
 }
 
@@ -557,7 +567,7 @@ function buildSavingsGoalSection(month: BudgetMonth, universe: AssistantUniverse
 const MAX_DETAIL_LINES = 60;
 
 function buildTransactionLines(month: BudgetMonth, universe: AssistantUniverse, categoryFilter?: string, maxLines = MAX_DETAIL_LINES): string {
-  const invoices = month.creditCardInvoices ?? [];
+  const invoices = splitInvoicesByBills(month.creditCardInvoices ?? [], month.bills).invoices;
   const transactions = sortInvoiceTransactions(invoices.flatMap((invoice) => invoice.transactions).filter((transaction) => (
     transaction.type !== 'PAYMENT'
     && (!categoryFilter || Boolean(transaction.category) && normalize(universe.categoryLabel(transaction.category!)) === normalize(categoryFilter))

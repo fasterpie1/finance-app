@@ -1,5 +1,5 @@
 import type { Bill, BudgetMonth, CategoryId, CreditCardInvoice } from '../types';
-import { amountToCents, getCardCharges, getTransactionCategoryImpactCents, isOnCreditCardBill } from './cardTransactions';
+import { getBillPersonalAmountCents, getCardCharges, getTransactionCategoryImpactCents, isOnCreditCardBill, splitInvoicesByBills } from './cardTransactions';
 
 export interface CategoryChartItem {
   category: CategoryId;
@@ -27,14 +27,16 @@ export function getCategoryChartData(bills: Bill[], invoices: CreditCardInvoice[
     if (cents !== 0) centsByCategory.set(category, (centsByCategory.get(category) ?? 0) + cents);
   };
 
+  // Categoria conta a minha parte: conta e compra divididas pesam só o que é meu.
   if (source !== 'card') {
     bills.forEach((bill) => {
-      if (!isOnCreditCardBill(bill)) add(bill.category, amountToCents(bill.amount));
+      if (!isOnCreditCardBill(bill)) add(bill.category, getBillPersonalAmountCents(bill));
     });
   }
   if (source !== 'account') {
-    getCardCharges(invoices, bills).pendingBills.forEach((bill) => add(bill.category, amountToCents(bill.amount)));
-    invoices.flatMap((invoice) => invoice.transactions).forEach((transaction) => {
+    const split = splitInvoicesByBills(invoices, bills);
+    split.pendingBills.forEach((bill) => add(bill.category, getBillPersonalAmountCents(bill)));
+    split.invoices.flatMap((invoice) => invoice.transactions).forEach((transaction) => {
       if (transaction.category) add(transaction.category, getTransactionCategoryImpactCents(transaction));
     });
   }
@@ -110,12 +112,13 @@ export function getCardCategoryAmountCents(month: Pick<CardChartMonth, 'bills' |
   if (source === 'account') {
     return month.bills
       .filter((bill) => !isOnCreditCardBill(bill) && bill.category === category)
-      .reduce((total, bill) => total + amountToCents(bill.amount), 0);
+      .reduce((total, bill) => total + getBillPersonalAmountCents(bill), 0);
   }
-  const pendingBillCents = getCardCharges(month.creditCardInvoices ?? [], month.bills).pendingBills
+  const split = splitInvoicesByBills(month.creditCardInvoices ?? [], month.bills);
+  const pendingBillCents = split.pendingBills
     .filter((bill) => bill.category === category)
-    .reduce((total, bill) => total + amountToCents(bill.amount), 0);
-  const invoiceCents = (month.creditCardInvoices ?? []).flatMap((invoice) => invoice.transactions)
+    .reduce((total, bill) => total + getBillPersonalAmountCents(bill), 0);
+  const invoiceCents = split.invoices.flatMap((invoice) => invoice.transactions)
     .filter((transaction) => transaction.category === category)
     .reduce((total, transaction) => total + getTransactionCategoryImpactCents(transaction), 0);
   return pendingBillCents + invoiceCents;

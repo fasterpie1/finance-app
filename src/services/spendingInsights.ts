@@ -1,5 +1,5 @@
 import { getMonthIndex, type BudgetMonth, type CategoryId, type ExpenseOwner } from '../types';
-import { amountToCents, getCardCharges, getChargeImpactCents, getPersonalImpactCents, getThirdPartyImpactCents, getUnimportedCardBills, isOnCreditCardBill } from './cardTransactions';
+import { amountToCents, getBillPersonalAmountCents, getBillThirdPartyCents, getBillThirdPartyShares, getChargeImpactCents, getPersonalImpactCents, getThirdPartyImpactCents, getUnimportedCardBills, isOnCreditCardBill, splitInvoicesByBills } from './cardTransactions';
 import { getCategoryChartData, type ChartSource } from './financeCharts';
 
 export interface SpendingEntry {
@@ -32,8 +32,8 @@ export function parseExpenseDate(value: string | undefined, monthName: string, y
 }
 
 export function getSpendingEntries(month: BudgetMonth, source: ChartSource = 'all', includeOwnerDetails = false): SpendingEntry[] {
-  const invoices = month.creditCardInvoices ?? [];
-  const cardBills = getCardCharges(invoices, month.bills).pendingBills;
+  // A compra importada que casou com uma conta dividida já vem com a divisão da conta.
+  const { invoices, pendingBills: cardBills } = splitInvoicesByBills(month.creditCardInvoices ?? [], month.bills);
   const matchedTypes = new Map<string, boolean>();
   const transactions = invoices.flatMap((invoice) => invoice.transactions);
   const transactionCards = new Map(invoices.flatMap((invoice) => invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)));
@@ -52,7 +52,10 @@ export function getSpendingEntries(month: BudgetMonth, source: ChartSource = 'al
     // Legacy Debit/Pix defaulted missing days to 1, so that value is ambiguous.
     const legacyDate = bill.type === 'variavel' && bill.cardPaymentMethod === 'debito_pix' && bill.dueDay > 1
       ? `${bill.dueDay}/${getMonthIndex(purchaseMonth) + 1}/${purchaseYear}` : undefined;
-    const cents = amountToCents(bill.amount);
+    // Conta dividida pesa só a minha parte; a do outro vai para a divisão, como numa compra compartilhada.
+    const cents = getBillPersonalAmountCents(bill);
+    const thirdPartyCents = getBillThirdPartyCents(bill);
+    const shared = thirdPartyCents > 0;
     return {
       id: `bill:${bill.id}`,
       merchant: bill.name,
@@ -62,7 +65,13 @@ export function getSpendingEntries(month: BudgetMonth, source: ChartSource = 'al
       date: parseExpenseDate(bill.purchaseDate ?? legacyDate, purchaseMonth, purchaseYear),
       isInstallment: bill.type === 'parcela' || (bill.installmentTotal ?? 1) > 1,
       isPurchase: bill.type === 'variavel',
-      ...(includeOwnerDetails ? { owner: 'ME' as const, thirdPartyCents: 0, grossCents: cents, isRefund: false } : {}),
+      ...(includeOwnerDetails ? {
+        owner: shared ? (cents > 0 ? 'SHARED' as const : 'THIRD_PARTY' as const) : 'ME' as const,
+        thirdPartyName: shared ? getBillThirdPartyShares(bill).map((share) => share.personName).join(', ') : undefined,
+        thirdPartyCents,
+        grossCents: amountToCents(bill.amount),
+        isRefund: false,
+      } : {}),
     };
   });
   invoices.forEach((invoice) => invoice.transactions.forEach((transaction) => {

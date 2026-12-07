@@ -317,28 +317,39 @@ export interface CardCharges {
 
 /** Toda soma de cartão do app sai daqui: fatura do mês, meus gastos, sobra prevista e o
  *  prompt da IA. Cada tela deixava de fora um pedaço diferente, e os números brigavam. */
-export function getCardCharges(invoices: CreditCardInvoice[], bills: Bill[]): CardCharges {
+/** A fatura como o app deve enxergá-la: a compra importada que casou com uma conta fixa dividida
+ *  herda a divisão da conta. Sem isso a Apple TV dividida aparecia inteira nos gastos e nos
+ *  gráficos assim que a fatura era importada, e metade só na conta fixa. */
+export function splitInvoicesByBills(invoices: CreditCardInvoice[], bills: Bill[]): {
+  invoices: CreditCardInvoice[];
+  pendingBills: Bill[];
+} {
   const transactions = invoices.flatMap((invoice) => invoice.transactions);
   const transactionCardIds = new Map(invoices.flatMap((invoice) => invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)));
   const cardBills = bills.filter(isOnCreditCardBill);
   const matches = getCardBillMatches(cardBills, transactions, transactionCardIds);
   const billByTransactionId = new Map(matches.map(({ bill, transaction }) => [transaction.id, bill]));
-  const transactionsWithBillSplits = transactions.map((transaction) => (
-    applyCardBillSplit(transaction, billByTransactionId.get(transaction.id))
-  ));
   const matchedBillIndexes = new Set(matches.map(({ billIndex }) => billIndex));
-  const pendingBills = cardBills.filter((_, index) => !matchedBillIndexes.has(index));
+  return {
+    invoices: invoices.map((invoice) => ({
+      ...invoice,
+      transactions: invoice.transactions.map((transaction) => (
+        applyCardBillSplit(transaction, billByTransactionId.get(transaction.id))
+      )),
+    })),
+    pendingBills: cardBills.filter((_, index) => !matchedBillIndexes.has(index)),
+  };
+}
+
+export function getBillThirdPartyCents(bill: Bill): number {
+  return getBillThirdPartyShares(bill).reduce((sum, share) => sum + share.amountCents, 0);
+}
+
+export function getCardCharges(invoices: CreditCardInvoice[], bills: Bill[]): CardCharges {
+  const { invoices: invoicesWithBillSplits, pendingBills } = splitInvoicesByBills(invoices, bills);
+  const transactionsWithBillSplits = invoicesWithBillSplits.flatMap((invoice) => invoice.transactions);
   const pendingCents = pendingBills.reduce((total, bill) => total + amountToCents(bill.amount), 0);
-  const pendingThirdPartyCents = pendingBills.reduce((total, bill) => (
-    total + getBillThirdPartyShares(bill).reduce((sum, share) => sum + share.amountCents, 0)
-  ), 0);
-  const transactionById = new Map(transactionsWithBillSplits.map((transaction) => [transaction.id, transaction]));
-  const invoicesWithBillSplits = invoices.map((invoice) => ({
-    ...invoice,
-    transactions: invoice.transactions.map((transaction) => (
-      transactionById.get(transaction.id) ?? transaction
-    )),
-  }));
+  const pendingThirdPartyCents = pendingBills.reduce((total, bill) => total + getBillThirdPartyCents(bill), 0);
   return {
     totalCents: getCardTotalWithPendingBillsCents(invoices, pendingBills),
     personalCents: invoicesWithBillSplits.reduce((total, invoice) => total + getInvoicePersonalTotalCents(invoice), 0)

@@ -41,7 +41,7 @@ import { findOrCreatePaymentCard, findPaymentCard, getCardDueDay, getPaymentCard
 import { type AssistantUniverse } from './services/assistantContext';
 import { findCategoryId, planAssistantCommand, type AssistantCommand, type AssistantCommandHost } from './services/assistantCommands';
 import { type Bill, MONTH_NAMES, getMonthIndex } from './types';
-import { amountToCents, centsToAmount, getCardCharges, getCardTotalWithPendingBillsCents, splitAmountEqually } from './services/cardTransactions';
+import { amountToCents, centsToAmount, getBillPersonalAmountCents, getCardCharges, getCardTotalWithPendingBillsCents, splitAmountEqually } from './services/cardTransactions';
 import { safeSetItem } from './services/safeStorage';
 import { getAppUpdate, watchAppUpdate } from './services/appVersion';
 import { getMonthPaymentStatus, getPastMonthPaymentStatus } from './services/monthStatus';
@@ -654,8 +654,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   // Débito/pix é deduzido na hora e não tem toggle; conta como pago (mesma regra de useDashboard.totalPaid).
   const paidCount = db.selectedMonth.bills.filter((b) => b.isPaid || b.cardPaymentMethod === 'debito_pix').length;
   const totalCount = db.selectedMonth.bills.length;
-  const fixedTotal = db.fixedBills.reduce((s, b) => s + b.amount, 0);
-  const fixedPaidTotal = db.fixedBills.filter((b) => b.isPaid).reduce((s, b) => s + b.amount, 0);
+  // Conta dividida soma só a minha parte, igual ao resumo e aos gastos; o total cobrado fica na linha.
+  const fixedTotal = centsToAmount(db.fixedBills.reduce((s, b) => s + getBillPersonalAmountCents(b), 0));
+  const fixedPaidTotal = centsToAmount(db.fixedBills.filter((b) => b.isPaid).reduce((s, b) => s + getBillPersonalAmountCents(b), 0));
   const pendingCount = Math.max(totalCount - paidCount, 0);
   const pendingAmount = Math.max(db.totalPlanned - db.totalPaid, 0);
   const hasPendingBills = pendingCount > 0;

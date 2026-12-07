@@ -9,7 +9,7 @@ import {
   getMonthIndex,
 } from '../types';
 import { type CreditCardPurchase, type MonthInfo } from '../store/useDashboard';
-import { amountToCents, centsToAmount, describeDuplicateMatch, formatTransactionDay, getCardCharges, getCardTotalWithPendingBillsCents, getInvoiceTotalCents, getKnownThirdPartyNames, getOwnerLabel, getThirdPartyShares, getTransactionDay, isValidThirdPartyAllocation, isValidThirdPartyNames, setTransactionDay, sortInvoiceTransactions, splitAmountByShares, splitAmountEqually } from '../services/cardTransactions';
+import { amountToCents, centsToAmount, describeDuplicateMatch, formatTransactionDay, getBillPersonalAmountCents, getBillThirdPartyShares, getCardCharges, getCardTotalWithPendingBillsCents, getInvoiceTotalCents, getKnownThirdPartyNames, getOwnerLabel, getThirdPartyShares, getTransactionDay, isValidThirdPartyAllocation, isValidThirdPartyNames, setTransactionDay, sortInvoiceTransactions, splitAmountByShares, splitInvoicesByBills, splitAmountEqually } from '../services/cardTransactions';
 import { findDuplicateTransaction } from '../services/transactionDuplicates';
 import { getCardDueDay, getInvoiceCardLabel, getPaymentCardLabel, groupInvoicesByCard, type PaymentCard, resolveBillCardId } from '../services/paymentCards';
 import { BillRow } from './BillRow';
@@ -322,7 +322,12 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
   // Resumo e chips valem para o mês inteiro: por cartão só muda a lista que fica dentro do bloco.
   const charges = getCardCharges(invoices, monthBills);
   // O "Eu" traz o compartilhado junto: a parte pessoal dele também é minha.
-  const matchesFilter = (transaction: CreditCardTransaction) => {
+  // A compra importada que casou com uma conta fixa dividida é filtrada com a divisão da conta.
+  const effectiveById = new Map(splitInvoicesByBills(invoices, monthBills).invoices
+    .flatMap((invoice) => invoice.transactions).map((transaction) => [transaction.id, transaction]));
+  const effective = (transaction: CreditCardTransaction) => effectiveById.get(transaction.id) ?? transaction;
+  const matchesFilter = (raw: CreditCardTransaction) => {
+    const transaction = effective(raw);
     if (filter === 'ALL') return true;
     if (filter === 'ME') return transaction.owner === 'ME' || transaction.owner === 'SHARED';
     if (filter.startsWith('person:')) {
@@ -359,9 +364,22 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
   };
   // Toda conta lançada na mão que pesa na fatura mora aqui: mensal, variável ou parcela. Só a parcela
   // era listada antes, e o resto somava na barra sem aparecer em lugar nenhum.
-  const pendingBillsOf = (bills: Bill[]): Bill[] => (
-    (filter === 'ALL' || filter === 'ME' ? bills : []).filter((bill) => matchesQuery(bill.name))
-  );
+  // A conta dividida segue o mesmo filtro de uma compra compartilhada: aparece em Compartilhado
+  // e no chip de cada pessoa, não só em Eu/Tudo, senão a parte do outro somava sem aparecer.
+  const billMatchesFilter = (bill: Bill) => {
+    if (filter === 'ALL') return true;
+    const shares = getBillThirdPartyShares(bill);
+    const personalCents = getBillPersonalAmountCents(bill);
+    if (filter === 'ME') return personalCents > 0;
+    if (filter === 'SHARED') return shares.length > 0 && personalCents > 0;
+    if (filter === 'THIRD_PARTY') return shares.length > 0 && personalCents <= 0;
+    if (filter.startsWith('person:')) {
+      const person = filter.slice('person:'.length).toLowerCase();
+      return shares.some((share) => share.personName.toLowerCase() === person);
+    }
+    return false;
+  };
+  const pendingBillsOf = (bills: Bill[]): Bill[] => bills.filter(billMatchesFilter).filter((bill) => matchesQuery(bill.name));
   // Um chip por pessoa nomeada; os que não têm valor no mês somem para não ocupar espaço.
   const ownerChips: OwnerChip[] = [
     { value: 'ME', label: t('me'), cents: charges.personalCents },
@@ -393,7 +411,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
               <div className="cc-transaction-summary" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, minWidth: 0, fontSize: 11, color: '#9a9a9a' }}>
                 <span aria-hidden style={{ flexShrink: 0, width: 7, height: 7, borderRadius: '50%', background: transaction.category ? categoryColor(transaction.category) : '#3f3f3f' }} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {[transaction.category ? categoryLabel(transaction.category) : t('noCategory'), getTransactionDay(transaction.date) ? `${t('dayPlaceholder')} ${getTransactionDay(transaction.date)}` : null, getOwnerLabel(transaction.owner)].filter(Boolean).join(' · ')}
+                  {[transaction.category ? categoryLabel(transaction.category) : t('noCategory'), getTransactionDay(transaction.date) ? `${t('dayPlaceholder')} ${getTransactionDay(transaction.date)}` : null, getOwnerLabel(effective(transaction).owner)].filter(Boolean).join(' · ')}
                 </span>
               </div>
             )}

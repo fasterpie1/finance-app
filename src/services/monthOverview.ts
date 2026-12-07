@@ -1,5 +1,5 @@
 import { getMonthIndex, type BudgetMonth, type CategoryId } from '../types';
-import { amountToCents, getCardCharges, getPersonalImpactCents, isOnCreditCardBill } from './cardTransactions';
+import { getBillPersonalAmountCents, getPersonalImpactCents, isOnCreditCardBill, splitInvoicesByBills } from './cardTransactions';
 import { getPreviousCalendarMonth, getSpendingEntries } from './spendingInsights';
 import { getSpendingPeriodView, type SpendingScope } from './spendingPeriod';
 
@@ -33,15 +33,14 @@ export function getFinancingPlans(month: BudgetMonth): InstallmentPlan[] {
 }
 
 function getAllInstallmentPlans(month: BudgetMonth): InstallmentPlan[] {
-  const invoices = month.creditCardInvoices ?? [];
-  const pendingCardBills = getCardCharges(invoices, month.bills).pendingBills;
+  const { invoices, pendingBills: pendingCardBills } = splitInvoicesByBills(month.creditCardInvoices ?? [], month.bills);
   const bills = [...month.bills.filter((bill) => !isOnCreditCardBill(bill)), ...pendingCardBills];
   const plans: InstallmentPlan[] = [];
   bills.forEach((bill) => {
     const total = bill.installmentTotal ?? 1;
     if (total <= 1) return;
     const current = Math.max(1, Math.min(bill.installmentCurrent ?? 1, total));
-    const cents = amountToCents(bill.amount);
+    const cents = getBillPersonalAmountCents(bill);
     if (cents <= 0) return;
     plans.push({ id: `bill:${bill.id}`, name: bill.name, category: bill.category, monthlyCents: cents, current, total, source: isOnCreditCardBill(bill) ? 'card' : 'account' });
   });

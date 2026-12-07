@@ -4,7 +4,7 @@ import { sampleMonths } from '../data/sampleData';
 import type { OpenFinanceTransaction } from '../services/openFinance';
 import { supabase } from '../services/supabase';
 import { readUserStorage, removeUserStorage, writeUserStorage } from '../services/userStorage';
-import { amountToCents, centsToAmount, formatTransactionDay, getCardCharges, getInvoicePersonalTotalCents, getMonthPlannedCents, isOnCreditCardBill } from '../services/cardTransactions';
+import { applyCardBillSplit, centsToAmount, getCardCharges, formatTransactionDay, getBillPersonalAmountCents, getInvoicePersonalTotalCents, getMonthPlannedCents, isOnCreditCardBill, splitInvoicesByBills } from '../services/cardTransactions';
 import { cardInvoiceId, findPaymentCard, getCardDueDay, getPaymentCardLabel, groupInvoicesByCard, resolveBillCardId, adoptPaymentCardsFromInvoices, type PaymentCard } from '../services/paymentCards';
 import type { ReimbursementReceipt } from '../types';
 import type { RecurringOccurrence } from '../services/recurringCharges';
@@ -61,7 +61,8 @@ function migrateLegacyCardBills(months: BudgetMonth[]): BudgetMonth[] {
     if (legacyCardBills.length === 0) return month;
 
     const invoiceId = `legacy-invoice-${month.id}`;
-    const transactions: CreditCardTransaction[] = legacyCardBills.map((bill) => ({
+    // A divisão da conta vai junto: sem isso a parcela dividida virava 100% minha na migração.
+    const transactions: CreditCardTransaction[] = legacyCardBills.map((bill) => applyCardBillSplit({
       id: `legacy-card-transaction-${bill.id}`,
       invoiceId,
       merchant: bill.name,
@@ -72,7 +73,7 @@ function migrateLegacyCardBills(months: BudgetMonth[]): BudgetMonth[] {
       installmentCurrent: bill.installmentCurrent,
       installmentTotal: bill.installmentTotal,
       source: 'MANUAL',
-    }));
+    }, bill));
     const invoice: CreditCardInvoice = {
       id: invoiceId,
       month: month.name,
@@ -177,10 +178,11 @@ export function getBillNotifications(months: BudgetMonth[], today = new Date(), 
     const notifications: BillNotification[] = [];
     // Compras do cartão moram em creditCardInvoices (as contas antigas são migradas na
     // leitura), então o lembrete da fatura não pode vir de month.bills.
-    const invoices = month.creditCardInvoices ?? [];
+    // A compra que casou com uma conta dividida entra só com a minha parte, como no resto do app.
+    const split = splitInvoicesByBills(month.creditCardInvoices ?? [], month.bills);
+    const invoices = split.invoices;
     // Cada banco cobra a própria fatura em dia próprio: um lembrete por cartão do mês.
-    const pendingCardBills = getCardCharges(invoices, month.bills).pendingBills
-      .filter((bill) => !bill.isPaid);
+    const pendingCardBills = split.pendingBills.filter((bill) => !bill.isPaid);
     const invoiceGroups = groupInvoicesByCard(invoices, cards);
     // Um cartão pode ter só conta lançada na mão, sem fatura: ele também precisa do próprio lembrete.
     const dueCardIds: Array<string | undefined> = [...new Set([
@@ -195,7 +197,7 @@ export function getBillNotifications(months: BudgetMonth[], today = new Date(), 
         // A conta lançada na mão vence no cartão escolhido nela, ou no único cadastrado.
         + pendingCardBills
           .filter((bill) => resolveBillCardId(bill, cards) === cardId)
-          .reduce((total, bill) => total + amountToCents(bill.amount), 0),
+          .reduce((total, bill) => total + getBillPersonalAmountCents(bill), 0),
     }));
     dueGroups.forEach((group) => {
       if (group.cents <= 0) return;
@@ -497,7 +499,7 @@ export function useDashboard(userId: string | null = null) {
   const variableBills = billsSorted.filter((b) => b.type === 'variavel' && b.cardPaymentMethod !== 'debito_pix');
 
   const cardCharges = getCardCharges(selectedMonth.creditCardInvoices ?? [], selectedMonth.bills);
-  const invoicePersonalPaid = (selectedMonth.creditCardInvoices ?? [])
+  const invoicePersonalPaid = splitInvoicesByBills(selectedMonth.creditCardInvoices ?? [], selectedMonth.bills).invoices
     .filter((invoice) => invoice.isPaid)
     .reduce((total, invoice) => total + centsToAmount(getInvoicePersonalTotalCents(invoice)), 0);
   // O que está no cartão sai da lista de contas: a fatura já responde por isso, e uma conta que
@@ -508,8 +510,9 @@ export function useDashboard(userId: string | null = null) {
   // Débito/pix é deduzido da conta na hora da compra (não depende de pagar a fatura)
   // e não tem toggle de pago na UI (showPaidToggle={false}), então conta como pago
   // independentemente do `isPaid` armazenado, que permanece false desde a criação.
-  const totalPaid = plainBills.filter((b) => b.isPaid || b.cardPaymentMethod === 'debito_pix').reduce((s, b) => s + b.amount, 0)
-    + paidPendingCardBills.reduce((s, b) => s + b.amount, 0)
+  // Pago fala a mesma língua do planejado: numa conta dividida, só a minha parte.
+  const totalPaid = centsToAmount(plainBills.filter((b) => b.isPaid || b.cardPaymentMethod === 'debito_pix').reduce((s, b) => s + getBillPersonalAmountCents(b), 0)
+    + paidPendingCardBills.reduce((s, b) => s + getBillPersonalAmountCents(b), 0))
     + invoicePersonalPaid;
   const remaining = selectedMonth.income - totalPlanned;
 
