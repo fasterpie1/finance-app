@@ -741,3 +741,17 @@ body[data-theme='light'] .spending-view-scope-pill { background: #fff; box-shado
 body[data-theme='light'] .spending-view-scope button.is-active { color: #0f172a; }
 body[data-theme='light'] .spending-view-fixed { background: #fff; border-color: #e2e8f0; color: #475569; }
 @media (prefers-reduced-motion: reduce) { .spending-view-scope-pill, .spending-view-fixed { transition: none; } }
+
+/* Olho no centro do resumo: recorta os quatro cards com um anel da cor do fundo. */
+.month-overview-grid { position: relative; }
+.month-overview-eye { position: absolute; left: 50%; top: 50%; z-index: 2; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 1px solid #262626; border-radius: 50%; background: #141414; color: #a8a8a8; box-shadow: 0 0 0 5px #0a0a0a; cursor: pointer; transform: translate(-50%, -50%); transition: transform 320ms var(--smooth-spring, cubic-bezier(0.34, 1.4, 0.64, 1)), background 200ms ease, color 200ms ease, border-color 200ms ease; -webkit-tap-highlight-color: transparent; }
+/* O card de baixo à direita começa logo abaixo do olho: o título anda um pouco para não ficar coberto. */
+.month-overview-grid > .month-overview-tile:nth-child(4) .month-overview-label { padding-left: 14px; }
+.month-overview-eye::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
+.month-overview-eye:active { transform: translate(-50%, -50%) scale(0.88); }
+.month-overview-eye.is-hidden { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+.month-overview-eye-slash { stroke-dasharray: 23; stroke-dashoffset: 23; transition: stroke-dashoffset 300ms cubic-bezier(0.22, 1, 0.36, 1); }
+.month-overview-eye.is-hidden .month-overview-eye-slash { stroke-dashoffset: 0; }
+body[data-theme='light'] .month-overview-eye { background: #fff; border-color: #e2e8f0; color: #475569; box-shadow: 0 0 0 5px #f4f5f7; }
+body[data-theme='light'] .month-overview-eye.is-hidden { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .month-overview-eye, .month-overview-eye-slash { transition: none; } }

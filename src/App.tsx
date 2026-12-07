@@ -1545,6 +1545,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               onOpenCard={() => { setTab('cartao'); setEditMode(false); }}
               onOpenInstallments={() => { setTab('cartao'); setEditMode(false); scrollToWhenReady('installments-overview'); }}
               onOpenSpending={() => { setEditMode(false); setSpendingViewOpen(true); }}
+              onTogglePrivacy={togglePrivacy}
             />
 
 

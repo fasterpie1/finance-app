@@ -17,11 +17,15 @@ interface Props {
   onOpenCard: () => void;
   onOpenInstallments: () => void;
   onOpenSpending: () => void;
+  /** Mostra/oculta os valores (o mesmo olho do topo), no centro dos quatro cards. */
+  onTogglePrivacy: () => void;
 }
 
 const copy = {
   'pt-BR': {
     title: 'Resumo do mês',
+    showValues: 'Mostrar valores',
+    hideValuesLabel: 'Ocultar valores',
     hint: 'toque para ver detalhes',
     invoice: 'Fatura do cartão',
     invoicePaid: 'Fatura paga',
@@ -41,6 +45,8 @@ const copy = {
   },
   en: {
     title: 'Month overview',
+    showValues: 'Show values',
+    hideValuesLabel: 'Hide values',
     hint: 'tap for details',
     invoice: 'Card statement',
     invoicePaid: 'Statement paid',
@@ -90,7 +96,7 @@ function Sparkline({ current, previous }: { current: number[]; previous: number[
  * Quatro atalhos abaixo do "Pode gastar" com o que está fora das contas fixas: fatura, parcelas,
  * assinaturas e o ritmo de gastos. Cada um leva para onde o detalhe já existe.
  */
-export function MonthOverviewCards({ month, months, hideValues, invoiceCents, invoiceDueDay, invoicePaid, hasCardItems, onOpenCard, onOpenInstallments, onOpenSpending }: Props) {
+export function MonthOverviewCards({ month, months, hideValues, invoiceCents, invoiceDueDay, invoicePaid, hasCardItems, onOpenCard, onOpenInstallments, onOpenSpending, onTogglePrivacy }: Props) {
   const { locale, formatMoney } = usePreferences();
   const text = copy[locale];
   const money = (cents: number) => formatMoney(centsToAmount(cents));
@@ -146,6 +152,20 @@ export function MonthOverviewCards({ month, months, hideValues, invoiceCents, in
           <span className={`month-overview-sub${change === undefined ? '' : change <= 0 ? ' is-good' : ' is-bad'}`}>{changeText}</span>
           <Sparkline current={comparison.cumulative} previous={comparison.previousCumulative} />
         </Tile>
+        <button
+          type="button"
+          className={`month-overview-eye${hideValues ? ' is-hidden' : ''}`}
+          onClick={onTogglePrivacy}
+          aria-pressed={hideValues}
+          aria-label={hideValues ? text.showValues : text.hideValuesLabel}
+          title={hideValues ? text.showValues : text.hideValuesLabel}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+            <circle cx="12" cy="12" r="3" />
+            <path className="month-overview-eye-slash" d="M4 4l16 16" />
+          </svg>
+        </button>
       </div>
     </section>
   );
