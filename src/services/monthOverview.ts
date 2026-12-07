@@ -1,6 +1,7 @@
 import { getMonthIndex, type BudgetMonth, type CategoryId } from '../types';
 import { amountToCents, getCardCharges, getPersonalImpactCents, isOnCreditCardBill } from './cardTransactions';
-import { getDailySpending, getPreviousCalendarMonth, getSpendingEntries, isMonthInProgress } from './spendingInsights';
+import { getPreviousCalendarMonth, getSpendingEntries } from './spendingInsights';
+import { getSpendingPeriodView } from './spendingPeriod';
 
 export interface InstallmentPlan {
   id: string;
@@ -78,30 +79,21 @@ export interface SpendingComparison {
   previousCumulative: number[];
 }
 
-function cumulative(month: BudgetMonth, untilDay?: number): number[] {
-  const { days } = getDailySpending(month);
-  let sum = 0;
-  return days.filter((day) => untilDay === undefined || day.day <= untilDay).map((day) => (sum += Math.max(0, day.cents)));
-}
-
 /**
- * Gasto do mês contra o mês anterior. Com o mês em andamento, comparar o mês todo de antes com
- * metade deste seria enganoso, então o anterior entra só até o mesmo dia (pelas compras com data).
+ * Gasto do mês contra o mês anterior. Usa exatamente a mesma conta da tela "Gastos do mês"
+ * (getSpendingPeriodView, aba Mês): com o mês em andamento, o anterior entra só até o mesmo dia,
+ * e contas sem data contam no dia do vencimento. Assim o card e a tela mostram o mesmo número.
  */
 export function getSpendingComparison(month: BudgetMonth, months: BudgetMonth[], today = new Date()): SpendingComparison {
-  const cents = getSpendingEntries(month).reduce((sum, entry) => sum + entry.cents, 0);
+  const view = getSpendingPeriodView(months.some((item) => item.id === month.id) ? months : [...months, month], month, 'month', 'pt-BR', today);
   const previous = getPreviousCalendarMonth(month, months);
-  const partial = isMonthInProgress(month, today);
-  const current = cumulative(month, partial ? today.getDate() : undefined);
-  if (!previous) return { cents, partial, cumulative: current, previousCumulative: [] };
-  const previousCumulative = cumulative(previous);
-  let previousCents = getSpendingEntries(previous).reduce((sum, entry) => sum + entry.cents, 0);
-  let compareCents = cents;
-  if (partial) {
-    const day = today.getDate();
-    previousCents = previousCumulative[Math.min(day, previousCumulative.length) - 1] ?? 0;
-    compareCents = current[current.length - 1] ?? 0;
-  }
-  const changePercent = previousCents > 0 ? ((compareCents - previousCents) / previousCents) * 100 : undefined;
-  return { cents, previousCents, changePercent, partial, previousName: previous.name, cumulative: current, previousCumulative };
+  return {
+    cents: view.totalCents,
+    previousCents: view.previousCents,
+    changePercent: view.changePercent,
+    partial: view.partial,
+    previousName: previous?.name,
+    cumulative: view.points,
+    previousCumulative: view.previousPoints,
+  };
 }

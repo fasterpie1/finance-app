@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BudgetMonth, Bill } from '../types';
 import { getInstallmentPlans, getInstallmentProjection, getMonthOffsetLabel, getSpendingComparison, getSubscriptionSummary } from './monthOverview';
+import { getSpendingPeriodView } from './spendingPeriod';
 
 function bill(partial: Partial<Bill>): Bill {
   return { id: 'b', name: 'Conta', category: 'outros', amount: 100, dueDay: 10, type: 'mensal', isPaid: false, month: 'Dezembro', note: '', ...partial };
@@ -65,5 +66,18 @@ describe('getSpendingComparison', () => {
   it('sem mês anterior não inventa comparação', () => {
     const dez = month({ bills: [bill({ amount: 150 })] });
     expect(getSpendingComparison(dez, [dez], new Date(2027, 0, 10)).changePercent).toBeUndefined();
+  });
+});
+
+describe('getSpendingComparison e a tela Gastos do mês', () => {
+  it('mostram a mesma variação com o mês em andamento e contas sem data', () => {
+    const nov = month({ id: 'nov', name: 'Novembro', bills: [bill({ id: 'n1', amount: 1800, dueDay: 5 }), bill({ id: 'n2', amount: 300, dueDay: 20 })] });
+    const dez = month({ id: 'dez', bills: [bill({ id: 'd1', amount: 1800, dueDay: 5 }), bill({ id: 'd2', amount: 400, dueDay: 20 })] });
+    const today = new Date(2026, 11, 7);
+    const tile = getSpendingComparison(dez, [nov, dez], today);
+    const view = getSpendingPeriodView([nov, dez], dez, 'month', 'pt-BR', today);
+    expect(tile.partial).toBe(true);
+    expect(tile.changePercent).toBe(view.changePercent);
+    expect(tile.previousCents).toBe(view.previousCents);
   });
 });
