@@ -93,3 +93,29 @@ describe('financiamento', () => {
     expect(getFinancingPlans(m).map((plan) => plan.name)).toEqual(['Financiamento']);
   });
 });
+
+describe('assinaturas e cartão por categoria', () => {
+  it('mostra quanto as assinaturas subiram em relação ao mês anterior', async () => {
+    const { getSubscriptionChange } = await import('./monthOverview');
+    const nov = month({ id: 'nov', name: 'Novembro', bills: [bill({ id: 'n', category: 'assinatura', amount: 100 })] });
+    const dez = month({ id: 'dez', bills: [bill({ id: 'd', category: 'assinatura', amount: 120 })] });
+    const change = getSubscriptionChange(dez, [nov, dez]);
+    expect(change.cents).toBe(12000);
+    expect(change.previousCents).toBe(10000);
+    expect(Math.round(change.changePercent ?? 0)).toBe(20);
+    expect(getSubscriptionChange(dez, [dez]).changePercent).toBeUndefined();
+  });
+
+  it('agrupa os gastos do cartão por categoria', async () => {
+    const { getCardCategorySummary } = await import('./monthOverview');
+    const m = month({ creditCardInvoices: [{ id: 'i', month: 'Dezembro', year: 2026, transactions: [
+      { id: 't1', invoiceId: 'i', merchant: 'iFood', amountCents: 6000, type: 'PURCHASE', owner: 'ME', category: 'alimentacao' },
+      { id: 't2', invoiceId: 'i', merchant: 'Mercado', amountCents: 3000, type: 'PURCHASE', owner: 'ME', category: 'alimentacao' },
+      { id: 't3', invoiceId: 'i', merchant: 'Uber', amountCents: 1000, type: 'PURCHASE', owner: 'ME', category: 'transporte' },
+    ] }] });
+    const summary = getCardCategorySummary(m);
+    expect(summary.totalCents).toBe(10000);
+    expect(summary.rows.map((row) => [row.category, row.cents])).toEqual([['alimentacao', 9000], ['transporte', 1000]]);
+    expect(summary.rows[0].share).toBeCloseTo(0.9);
+  });
+});

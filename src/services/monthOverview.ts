@@ -78,6 +78,53 @@ export function getSubscriptionSummary(month: BudgetMonth) {
   return { count: rows.length, cents: rows.reduce((sum, entry) => sum + entry.cents, 0) };
 }
 
+export interface SubscriptionChange {
+  cents: number;
+  count: number;
+  previousCents?: number;
+  /** Variação contra o mês anterior; ausente sem assinaturas no mês anterior. */
+  changePercent?: number;
+  previousName?: string;
+}
+
+/** Assinaturas do mês contra as do mês anterior (minha parte), para ver se a conta subiu. */
+export function getSubscriptionChange(month: BudgetMonth, months: BudgetMonth[]): SubscriptionChange {
+  const current = getSubscriptionSummary(month);
+  const previous = getPreviousCalendarMonth(month, months);
+  if (!previous) return { ...current };
+  const before = getSubscriptionSummary(previous);
+  if (before.cents <= 0) return { ...current, previousName: previous.name };
+  return {
+    ...current,
+    previousCents: before.cents,
+    changePercent: ((current.cents - before.cents) / before.cents) * 100,
+    previousName: previous.name,
+  };
+}
+
+export interface CardCategoryRow {
+  category?: CategoryId;
+  cents: number;
+  share: number;
+}
+
+/** Gastos no cartão (minha parte) por categoria no mês, do maior para o menor. */
+export function getCardCategorySummary(month: BudgetMonth): { totalCents: number; rows: CardCategoryRow[] } {
+  const byCategory = new Map<string, { category?: CategoryId; cents: number }>();
+  getSpendingEntries(month, 'card').forEach((entry) => {
+    if (entry.cents <= 0) return;
+    const key = entry.category ?? '';
+    const row = byCategory.get(key) ?? { category: entry.category, cents: 0 };
+    row.cents += entry.cents;
+    byCategory.set(key, row);
+  });
+  const totalCents = [...byCategory.values()].reduce((sum, row) => sum + row.cents, 0);
+  const rows = [...byCategory.values()]
+    .sort((a, b) => b.cents - a.cents)
+    .map((row) => ({ ...row, share: totalCents > 0 ? row.cents / totalCents : 0 }));
+  return { totalCents, rows };
+}
+
 export interface SpendingComparison {
   cents: number;
   previousCents?: number;

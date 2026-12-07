@@ -487,6 +487,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   };
 
   const [sections, setSections] = useState<Record<string, boolean>>(loadSections);
+  // Muda quando o resumo pede para abrir "Gastos no cartão por categoria": o carrossel remonta no slide certo.
+  const [carouselNonce, setCarouselNonce] = useState(0);
   const isSectionOpen = (key: string, defaultOpen = true) => sections[key] ?? defaultOpen;
   const toggleSection = (key: string) => {
     setSections((prev) => { const next = { ...prev, [key]: !(prev[key] ?? true) }; saveSections(next); return next; });
@@ -1110,10 +1112,12 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
 
       case 'chart':
         return (
-          <CollapsibleSection key="chart" title={t('spendingViews')} isOpen={isSectionOpen('chart_v2', true)} onToggle={() => toggleSection('chart_v2')} hideValues={hideValues} editMode={editMode}>
+          <CollapsibleSection key="chart" id="spending-views" title={t('spendingViews')} isOpen={isSectionOpen('chart_v2', true)} onToggle={() => toggleSection('chart_v2')} hideValues={hideValues} editMode={editMode}>
             <SpendingPace month={db.selectedMonth} months={db.months} hideValues={hideValues} />
             <div style={{ height: 1, background: '#1a1a1a', margin: '14px 0' }} />
+            <div id="spending-carousel" aria-hidden="true" style={{ position: 'relative', top: -64, height: 0 }} />
             <SpendingCarousel
+              key={`carousel:${carouselNonce}`}
               storageKey="financa_spending_carousel_v1"
               ariaLabel={t('spendingViews')}
               swipeHint={locale === 'en' ? 'Swipe sideways to see the other views' : 'Deslize para o lado para ver as outras visualizações'}
@@ -1538,13 +1542,16 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               month={db.selectedMonth}
               months={db.months}
               hideValues={hideValues}
-              invoiceCents={amountToCents(myInvoiceTotal)}
-              invoiceDueDay={db.selectedMonth.creditCardDueDay}
-              invoicePaid={allCardPaid}
-              hasCardItems={hasCardItems}
-              onOpenCard={() => { setTab('cartao'); setEditMode(false); }}
+              onOpenCardCategories={() => {
+                setEditMode(false);
+                try { localStorage.setItem('financa_spending_carousel_v1', 'categories-over-time'); } catch { /* sem armazenamento */ }
+                setCarouselNonce((value) => value + 1);
+                setSections((prev) => { const next = { ...prev, chart_v2: true }; saveSections(next); return next; });
+                scrollToWhenReady('spending-carousel');
+              }}
               onOpenInstallments={() => { setTab('cartao'); setEditMode(false); scrollToWhenReady('installments-overview'); }}
               onOpenSpending={() => { setEditMode(false); setSpendingViewOpen(true); }}
+              onTogglePrivacy={togglePrivacy}
             />
 
 
