@@ -157,8 +157,8 @@ describe('contexto da assistente', () => {
 
   it('lista todo mês numa linha e marca o mês aberto na tela', () => {
     const overview = buildOverviewSection(universeOf(october, [september, october]));
-    expect(overview).toContain('- Setembro 2026:');
-    expect(overview).toContain('- Outubro 2026 ← mês aberto na tela:');
+    expect(overview).toMatch(/- Setembro 2026 \[[^\]]+\]:/);
+    expect(overview).toMatch(/- Outubro 2026 \[[^\]]*aberto na tela\]:/);
     expect(overview.match(/^- /gm)?.length).toBe(2);
   });
 

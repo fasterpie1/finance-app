@@ -184,7 +184,9 @@ export interface AssistantChatMessage {
 export function needsAssistantHistory(question: string): boolean {
   const value = question.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
   return /^(?:e\b|tambem\b|isso\b|essa\b|esse\b|ele\b|ela\b|explique melhor\b|detalhe\b|mais detalhes\b|por que\b|qual deles\b|qual delas\b|continue\b|resuma\b|em reais\b|com valores\b|(?:traga|mostre) (?:como|em) (?:lista|tabela)\b|mostre (?:os valores|mais)\b|liste\b|and\b|what about\b|why\b|explain more\b|summarize\b)/.test(value)
-    || /\b(?:e|tambem) (?:no|na|nisso|nessa|nesse|naquele|naquela|anterior|mes passado)\b/.test(value);
+    || /\b(?:e|tambem) (?:no|na|nisso|nessa|nesse|naquele|naquela|anterior|mes passado)\b/.test(value)
+    // Correções e recortes da pergunta anterior: "não precisa ser de dezembro", "só de setembro", "tirando novembro".
+    || /^(?:nao precisa\b|nao quero\b|nao e\b|nao era\b|so\b|somente\b|apenas\b|mas\b|tirando\b|sem\b|exceto\b|agora\b|considere\b|incluindo\b|inclua\b|only\b|just\b|but\b|without\b|except\b)/.test(value);
 }
 
 export function buildAssistantHistory(messages: Array<{ role: 'user' | 'assistant' | 'error'; content: string }>): AssistantChatMessage[] {

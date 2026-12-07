@@ -441,7 +441,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
           ].join('\n');
           const context = quickPurchase
             ? `${purchaseContext}\n\n${buildProtocolSection(universe, ['action'], true)}\nNo lançamento rápido, extraia o estabelecimento informado no próprio texto e use esse nome em name. Exemplo: em "Almoço no bar da cachaça no débito por R$ 35, alimentação", use name "Bar da Cachaça", amount 35, category "Alimentação" e paymentMethod "debito_pix". Pergunte o estabelecimento somente se ele realmente não puder ser identificado no texto.`
-            : `${buildAssistantDataSection(universe, month, detailed, intents, contextQuestion, maxLines)}\n\n${buildProtocolSection(universe, intents, structured)}\nFotos de mensagens anteriores não estão disponíveis: use apenas os dados já descritos na conversa ou peça para anexar novamente.${withCalendar && calendarActions && !image ? calendarInstructions : ''}`;
+            : `${buildAssistantDataSection(universe, month, detailed, intents, contextQuestion, maxLines)}\n\n${buildProtocolSection(universe, intents, structured)}`;
           const system = `${context}\nIdioma da resposta: ${locale === 'en' ? 'inglês' : 'português brasileiro'}.${!quickPurchase ? `\nFotos de mensagens anteriores não estão disponíveis: use apenas os dados já descritos na conversa ou peça para anexar novamente.${withCalendar && calendarActions && !image ? calendarInstructions : ''}` : ''}`;
           const request = buildAssistantChatRequest(system, scopedMessages, image?.dataUrl, structured);
           if (assistantRequestFitsBudget(request)) return request;

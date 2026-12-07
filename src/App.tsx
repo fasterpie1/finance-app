@@ -6,6 +6,9 @@ import { LiquidNavIndicator } from './components/LiquidNavIndicator';
 import { RollingNumber } from './components/RollingNumber';
 import { SummaryCard } from './components/SummaryCard';
 import { MonthlyLimitHero } from './components/MonthlyLimitHero';
+import { MonthOverviewCards } from './components/MonthOverviewCards';
+import { InstallmentsOverview } from './components/InstallmentsOverview';
+import { SpendingMonthView } from './components/SpendingMonthView';
 import { CategoryBudgetLimits } from './components/CategoryBudgetLimits';
 import { QuickEntrySheet, type QuickEntryMode } from './components/QuickEntrySheet';
 import { SavedWave } from './components/SavedWave';
@@ -300,6 +303,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   );
   const paymentCards = usePaymentCards(userId);
   const [tab, setTab] = useState<Tab>('dashboard');
+  // Tela "Gastos do mês", aberta pelo resumo do mês; trocar de aba volta ao dashboard normal.
+  const [spendingViewOpen, setSpendingViewOpen] = useState(false);
+  if (tab !== 'dashboard' && spendingViewOpen) setSpendingViewOpen(false);
   const celebratedPaidMonths = useRef(new Set<string>());
   const [paymentCelebrationKey, setPaymentCelebrationKey] = useState(0);
   // Direção da troca de aba: a tela nova desliza a partir do lado da aba tocada.
@@ -484,6 +490,20 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const isSectionOpen = (key: string, defaultOpen = true) => sections[key] ?? defaultOpen;
   const toggleSection = (key: string) => {
     setSections((prev) => { const next = { ...prev, [key]: !(prev[key] ?? true) }; saveSections(next); return next; });
+  };
+  // Leva até um bloco depois que a aba/seção renderizou (troca de aba anima ~400 ms).
+  const scrollToWhenReady = (elementId: string) => {
+    let tries = 0;
+    const attempt = () => {
+      const element = document.getElementById(elementId);
+      if (element) {
+        const header = document.querySelector('.app-header')?.getBoundingClientRect().height ?? 0;
+        window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY - header - 12, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      } else if (tries++ < 10) {
+        window.setTimeout(attempt, 80);
+      }
+    };
+    window.setTimeout(attempt, 120);
   };
   // Layout order
   const [layoutOrder, setLayoutOrder] = useState<SectionId[]>(loadLayoutOrder);
@@ -1191,6 +1211,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               </button>
             </>
           )}
+          <button type="button" onClick={togglePrivacy} className="theme-privacy-toggle app-header-privacy" aria-pressed={hideValues} title={hideValues ? t('showValues') : t('hideValues')} aria-label={hideValues ? t('showValues') : t('hideValues')} style={{ background: hideValues ? '#3b82f6' : 'transparent', border: `1px solid ${hideValues ? '#3b82f6' : '#1e1e1e'}`, borderRadius: 7, color: hideValues ? '#fff' : '#8b8b8b', cursor: 'pointer', width: 40, height: 38, display: 'grid', placeItems: 'center', transition: 'background-color 0.2s, border-color 0.2s, color 0.2s' }}>
+            {hideValues ? <IconEyeClosed /> : <IconEyeOpen />}
+          </button>
           <button type="button" onClick={() => setSettingsOpen(true)} title={t('openSettings')} aria-label={t('openSettings')} style={{ background: 'transparent', border: '1px solid #1e1e1e', borderRadius: 7, color: '#666', cursor: 'pointer', width: 40, height: 38, display: 'grid', placeItems: 'center' }}><IconSettings /></button>
         </div>
       </header>
@@ -1235,7 +1258,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         zIndex: 100, paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }} ref={navRef}>
         <LiquidNavIndicator navRef={navRef} activeKey={tab} theme={theme} />
-        <button type="button" onClick={() => { setTab('dashboard'); setEditMode(false); }} className={tab === 'dashboard' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'dashboard' ? '#e0e0e0' : '#555' }}>
+        <button type="button" onClick={() => { setTab('dashboard'); setEditMode(false); setSpendingViewOpen(false); }} className={tab === 'dashboard' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'dashboard' ? '#e0e0e0' : '#555' }}>
           <IconDashboard /><span style={{ fontSize: 9, fontWeight: tab === 'dashboard' ? 600 : 400, color: tab === 'dashboard' ? '#c0c0c0' : '#8b8b8b', letterSpacing: '0.02em', textTransform: 'uppercase' }}>{t('dashboard')}</span>
         </button>
         <button type="button" onClick={() => { setTab('cartao'); setEditMode(false); }} className={tab === 'cartao' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'cartao' ? '#e0e0e0' : '#555' }}>
@@ -1486,8 +1509,19 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
           <button type="button" onClick={db.addNextMonth} aria-label={t('addMonth')} style={{ background: 'transparent', border: '1px dashed #1e1e1e', borderRadius: 6, color: '#8b8b8b', cursor: 'pointer', padding: '5px 10px', minHeight: 44, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }} title={t('addMonth')}>+</button>
         </div>}
 
+        {/* ──── GASTOS DO MÊS ──── */}
+        {tab === 'dashboard' && spendingViewOpen && (
+          <SpendingMonthView
+            month={db.selectedMonth}
+            months={db.months}
+            hideValues={hideValues}
+            onTogglePrivacy={togglePrivacy}
+            onBack={() => { setSpendingViewOpen(false); scrollToWhenReady('month-overview'); }}
+          />
+        )}
+
         {/* ──── DASHBOARD ──── */}
-        {tab === 'dashboard' && (
+        {tab === 'dashboard' && !spendingViewOpen && (
           <>
             {/* Edit mode banner */}
             {editMode && (
@@ -1509,11 +1543,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               allObligationsPaid={allObligationsPaid}
               celebrationKey={paymentCelebrationKey}
               hideValues={hideValues}
-            />
-
-            {/* Summary cards 2×2 com olhinho no centro */}
-            <div style={{ position: 'relative' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+              pendingCents={amountToCents(pendingAmount)}
+              details={(
+                <div className="monthly-limit-stats">
                 <div role="button" tabIndex={0} aria-label={`${t('monthlyIncome')} · ${t('tapToEdit')}`} onClick={() => setIncomeModalOpen(true)} onKeyDown={(event) => activateOnKey(event, () => setIncomeModalOpen(true))} style={{ cursor: 'pointer' }}>
                   <SummaryCard title={t('monthlyIncome')} value={formatCurrency(db.selectedMonth.income)} accent="green" subtitle={t('tapToEdit')} valueColor="#10b981" hidden={hideValues} />
                 </div>
@@ -1530,36 +1562,23 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                 />
                 <SummaryCard title={t('totalPaid')} value={formatCurrency(db.totalPaid)} accent="green" subtitle={`${paidCount} ${t('of')} ${totalCount}`} valueColor="#10b981" hidden={hideValues} />
                 <SummaryCard title={db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} value={formatCurrency(Math.abs(db.remaining))} accent={db.remaining >= 0 ? 'yellow' : 'red'} subtitle={t('incomeLessBills')} valueColor={db.remaining >= 0 ? '#f59e0b' : '#ef4444'} hidden={hideValues} />
-              </div>
+                </div>
+              )}
+            />
 
-              {/* Olhinho flutuante no centro exato dos 4 cards */}
-              <button type="button"
-                onClick={togglePrivacy}
-                  className="theme-privacy-toggle"
-                  aria-label={hideValues ? t('showValues') : t('hideValues')}
-                style={{
-                  position: 'absolute',
-                  top: '50%',
-                  left: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  width: 40,
-                  height: 40,
-                  borderRadius: '50%',
-                  background: hideValues ? '#3b82f6' : '#1a1a1a',
-                  border: `2px solid ${hideValues ? '#3b82f6' : '#2a2a2a'}`,
-                  color: hideValues ? '#fff' : '#8b8b8b',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transition: 'all 0.2s',
-                  zIndex: 10,
-                  boxShadow: '0 2px 12px rgba(0,0,0,0.5)',
-                }}
-              >
-                {hideValues ? <IconEyeClosed /> : <IconEyeOpen />}
-              </button>
-            </div>
+            <MonthOverviewCards
+              month={db.selectedMonth}
+              months={db.months}
+              hideValues={hideValues}
+              invoiceCents={amountToCents(myInvoiceTotal)}
+              invoiceDueDay={db.selectedMonth.creditCardDueDay}
+              invoicePaid={allCardPaid}
+              hasCardItems={hasCardItems}
+              onOpenCard={() => { setTab('cartao'); setEditMode(false); }}
+              onOpenInstallments={() => { setTab('cartao'); setEditMode(false); scrollToWhenReady('installments-overview'); }}
+              onOpenSpending={() => { setEditMode(false); setSpendingViewOpen(true); }}
+            />
+
 
             {/* Sections in custom order — draggable in edit mode */}
             {layoutOrder.map((id) => {
@@ -1673,6 +1692,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             hideValues={hideValues}
           />
         )}
+        {tab === 'cartao' && <InstallmentsOverview key={`installments:${db.selectedMonthId}`} month={db.selectedMonth} hideValues={hideValues} />}
         {tab === 'transactions' && (
           <TransactionsView month={db.selectedMonth} onAdd={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }} />
         )}
