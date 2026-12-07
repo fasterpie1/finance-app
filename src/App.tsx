@@ -1038,81 +1038,44 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                     <span style={{ fontSize: 11, color: '#8b8b8b' }}>{t('addPurchase')} →</span>
                   </button>
                 ) : (
-                  <div className="theme-card-invoice-preview" style={{ background: '#131313', border: `1px solid ${allCardPaid ? '#10b98122' : '#1a1a1a'}`, borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, opacity: allCardPaid ? 0.55 : 1, transition: 'all 0.15s' }}>
-                    {/* Bolinha de pago — igual às contas */}
+                  <div className={`invoice-row${allCardPaid ? ' is-paid' : ''}`}>
                     <button type="button"
+                      className="invoice-check"
                       role="checkbox"
                       aria-checked={allCardPaid}
                       aria-label={allCardPaid ? t('markAsUnpaid') : t('markAsPaid')}
                       title={allCardPaid ? t('markAsUnpaid') : t('markAsPaid')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (allCardPaid) {
-                          db.unpayCreditCard();
-                        } else {
-                          db.payCreditCard();
-                        }
-                      }}
-                      style={{
-                        width: 44, height: 44, margin: -12, borderRadius: '50%',
-                        border: 'none',
-                        background: 'transparent',
-                        cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        flexShrink: 0, padding: 0,
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (allCardPaid) db.unpayCreditCard();
+                        else db.payCreditCard();
                       }}
                     >
-                      <span style={{
-                        width: 20, height: 20, borderRadius: '50%',
-                        border: `2px solid ${allCardPaid ? '#10b981' : '#2d2d2d'}`,
-                        background: allCardPaid ? '#10b981' : 'transparent',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        transition: 'all 0.15s',
-                      }}>
-                      {allCardPaid && (
-                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-                          <path d="M2 6l3 3 5-5" stroke="#000" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      )}
+                      <span aria-hidden="true">
+                        <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2 6.2l2.6 2.6L10 3.4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                       </span>
                     </button>
-
-                    {/* Color dot */}
-                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', flexShrink: 0, opacity: 0.8 }} />
-
-                    {/* Info */}
-                    <div role="button" tabIndex={0} aria-label={t('myMonthlyInvoice')} onClick={() => setTab('cartao')} onKeyDown={(event) => activateOnKey(event, () => setTab('cartao'))} style={{ flex: 1, cursor: 'pointer', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: allCardPaid ? '#8f8f8f' : '#d4d4d4', textDecoration: allCardPaid ? 'line-through' : 'none' }}>{t('myMonthlyInvoice')}</span>
-                      <div className="theme-card-invoice-details" style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-                        <span className="theme-card-count" style={{ fontSize: 10, color: '#8b8b8b', background: '#151515', border: '1px solid #1e1e1e', borderRadius: 4, padding: '1px 6px' }}>
-                          {cardCharges.pendingBills.length + importedCardTransactions.length} lançamento{cardCharges.pendingBills.length + importedCardTransactions.length !== 1 ? 's' : ''}
-                        </span>
-                        {linkedFixedBills.length > 0 && (
-                          <>
-                            <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
-                            <span className="theme-chip-card is-linked" style={{ fontSize: 10, color: '#60a5fa', background: '#111520', border: '1px solid #1e2a3e', borderRadius: 4, padding: '1px 6px' }}>
-                              {linkedFixedBills.length} fixa{linkedFixedBills.length !== 1 ? 's' : ''}
-                            </span>
-                          </>
-                        )}
-                        {Math.abs(creditCardTotal - myInvoiceTotal) >= 0.01 && (
-                          <>
-                            <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
-                            <span className="theme-card-count" style={{ fontSize: 10, color: '#8b8b8b', background: '#151515', border: '1px solid #1e1e1e', borderRadius: 4, padding: '1px 6px' }}>
-                              {t('invoice')} {hideValues ? masked : formatCurrency(creditCardTotal)}
-                            </span>
-                          </>
-                        )}
-                        <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
-                        <span className="theme-card-details-link" style={{ fontSize: 10, color: '#8b8b8b' }}>{t('details')} →</span>
-                      </div>
-                    </div>
-
-                    {/* Valor */}
-                    <span className={`theme-card-invoice-amount privacy-mask${allCardPaid ? ' theme-value-green' : ''}`} style={{ fontSize: 14, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : (allCardPaid ? '#10b981' : '#d4d4d4'), flexShrink: 0, letterSpacing: '-0.01em', transition: 'color 0.2s' }}>
-                      {hideValues ? masked : formatCurrency(myInvoiceTotal)}
+                    <button type="button" className="invoice-main" onClick={() => setTab('cartao')} aria-label={`${t('myMonthlyInvoice')}. ${t('details')}`}>
+                      <span className="invoice-title">{t('myMonthlyInvoice')}</span>
+                      <span className="invoice-meta">
+                        <i aria-hidden="true" />
+                        <span>{allCardPaid ? t('paid') : db.selectedMonth.creditCardDueDay ? t('invoiceDueOn', { day: db.selectedMonth.creditCardDueDay }) : t('pending')}</span>
+                      </span>
+                      <span className="invoice-sub">
+                        {cardCharges.pendingBills.length + importedCardTransactions.length} {cardCharges.pendingBills.length + importedCardTransactions.length === 1 ? t('entrySingular') : t('entryPlural')}
+                        {linkedFixedBills.length > 0 && ` · ${linkedFixedBills.length} ${linkedFixedBills.length === 1 ? t('fixedSingular') : t('fixedPlural')}`}
+                      </span>
+                    </button>
+                    <span className="invoice-side">
+                      <span className={`invoice-amount privacy-mask${allCardPaid ? ' theme-value-green' : ''}`} style={hideValues ? { color: 'var(--privacy-mask)' } : undefined}>
+                        {hideValues ? masked : formatCurrency(myInvoiceTotal)}
+                      </span>
+                      {Math.abs(creditCardTotal - myInvoiceTotal) >= 0.01 && (
+                        <span className="invoice-total">{t('invoiceOfTotal', { amount: hideValues ? masked : formatCurrency(creditCardTotal) })}</span>
+                      )}
                     </span>
                     {!allCardPaid && (
-                      <CalendarReminderButton added={Boolean(db.selectedMonth.creditCardCalendarEventId)} loading={calendarWorkingId === `invoice:${db.selectedMonth.id}`} onClick={() => void addInvoiceReminder()} />
+                      <CalendarReminderButton iconOnly added={Boolean(db.selectedMonth.creditCardCalendarEventId)} loading={calendarWorkingId === `invoice:${db.selectedMonth.id}`} onClick={() => void addInvoiceReminder()} />
                     )}
                   </div>
                 )}

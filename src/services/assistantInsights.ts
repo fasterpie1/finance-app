@@ -2,7 +2,7 @@ import { getMonthIndex, type BudgetMonth } from '../types';
 import { centsToAmount } from './cardTransactions';
 import { normalizeChargeName } from './recurringCharges';
 import { getSpendingEntries } from './spendingInsights';
-import { getInstallmentPlans, getInstallmentProjection, getMonthOffsetLabel, getSubscriptionSummary } from './monthOverview';
+import { getFinancingPlans, getInstallmentPlans, getInstallmentProjection, getMonthOffsetLabel, getSubscriptionSummary } from './monthOverview';
 import type { AssistantUniverse } from './assistantContext';
 
 /**
@@ -228,11 +228,13 @@ export function buildRepeatedChargesSection(universe: AssistantUniverse, period:
 export function buildInstallmentsSection(universe: AssistantUniverse, month: BudgetMonth, maxLines = 12): string {
   const money = (cents: number) => universe.money(centsToAmount(cents));
   const plans = getInstallmentPlans(month);
-  if (plans.length === 0) return `PARCELAS (${label(month)}): nenhuma compra parcelada.`;
+  const financing = getFinancingPlans(month).map((plan) => `FINANCIAMENTO (custo fixo, fora das parcelas): ${plan.name} ${money(plan.monthlyCents)}/mês, parcela ${plan.current} de ${plan.total}, última em ${getMonthOffsetLabel(month, plan.total - plan.current)}`).join('\n');
+  const tail = financing ? `\n${financing}` : '';
+  if (plans.length === 0) return `PARCELAS (${label(month)}): nenhuma compra parcelada.${tail}`;
   const projection = getInstallmentProjection(plans, 6);
   const ahead = projection.map((cents, offset) => `${getMonthOffsetLabel(month, offset)} ${money(cents)}`).join(' | ');
   const lines = plans.slice(0, maxLines).map((plan) => `- ${plan.name}: ${money(plan.monthlyCents)}/mês, parcela ${plan.current} de ${plan.total}, falta ${money(plan.monthlyCents * (plan.total - plan.current + 1))}, última em ${getMonthOffsetLabel(month, plan.total - plan.current)}`);
-  return `PARCELAS a partir de ${label(month)} (minha parte): ${plans.length} em andamento.\nComprometido por mês: ${ahead}\n${lines.join('\n')}`;
+  return `PARCELAS a partir de ${label(month)} (minha parte): ${plans.length} em andamento.\nComprometido por mês: ${ahead}\n${lines.join('\n')}${tail}`;
 }
 
 export function buildSubscriptionsLine(universe: AssistantUniverse, month: BudgetMonth): string {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { BudgetMonth } from '../types';
 import { centsToAmount } from '../services/cardTransactions';
-import { getSpendingPeriodView, type SpendingPeriod } from '../services/spendingPeriod';
+import { changeDifferenceCents, getSpendingPeriodView, isLargeChange, type SpendingPeriod } from '../services/spendingPeriod';
 import { safeSetItem } from '../services/safeStorage';
 import { usePreferences } from '../i18n';
 import { RollingNumber } from './RollingNumber';
@@ -105,7 +105,9 @@ export function SpendingMonthView({ month, months, hideValues, onTogglePrivacy, 
   const change = view.changePercent;
   const changeText = change === undefined || !view.previousLabel
     ? text.noCompare
-    : `${Math.abs(change).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { maximumFractionDigits: 1 })}%`;
+    : isLargeChange(change, view.previousCents)
+      ? `${change > 0 ? '+' : '−'}${money(Math.abs(changeDifferenceCents(change, view.previousCents ?? 0)))}`
+      : `${Math.abs(change).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { maximumFractionDigits: 1 })}%`;
   const chartKey = `${period}:${month.id}`;
 
   return (

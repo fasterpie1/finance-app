@@ -77,17 +77,43 @@ function billDueDays(months: BudgetMonth[]): Map<string, number> {
   return new Map(months.flatMap((month) => month.bills.map((bill) => [`bill:${bill.id}`, Math.max(0, (bill.dueDay || 1) - 1)] as const)));
 }
 
+/**
+ * Chave do lugar na lista "Onde você mais gastou". O banco corta nomes ("MERCADOLIVR" e
+ * "MERCADOLIVRE") e anexa números de pedido ("JAE*-*PEDIDO*63685414"): sem isso o mesmo lugar
+ * aparece duas vezes. Remove pedido/números e junta nomes em que um é começo do outro.
+ */
+export function merchantKey(name: string): string {
+  const tokens = (normalizeChargeName(name) || name.toLowerCase()).split(' ');
+  const cut = tokens.findIndex((token) => token === 'pedido' || /^\d{4,}$/.test(token));
+  const kept = (cut > 0 ? tokens.slice(0, cut) : tokens).filter((token) => !/^\d+$/.test(token));
+  return (kept.length ? kept : tokens).join(' ');
+}
+
+function sameMerchant(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (short.replace(/\s/g, '').length < 3) return false;
+  return long.startsWith(short) && (short.length >= 8 || long[short.length] === ' ');
+}
+
 function summarize(entries: SpendingEntry[], fixed: Set<string> = new Set()) {
-  const merchants = new Map<string, { name: string; cents: number; count: number; category?: CategoryId }>();
+  const merchants: { key: string; name: string; cents: number; count: number; category?: CategoryId }[] = [];
   const categories = new Map<string, { category?: CategoryId; cents: number }>();
   entries.forEach((entry) => {
     if (entry.cents <= 0) return;
     if (!fixed.has(entry.id)) {
-      const key = normalizeChargeName(entry.merchant) || entry.merchant;
-      const merchant = merchants.get(key) ?? { name: entry.merchant, cents: 0, count: 0, category: entry.category };
+      const key = merchantKey(entry.merchant);
+      let merchant = merchants.find((row) => sameMerchant(row.key, key));
+      if (!merchant) {
+        merchant = { key, name: entry.merchant, cents: 0, count: 0, category: entry.category };
+        merchants.push(merchant);
+      } else if (key.length > merchant.key.length) {
+        // Guarda o nome mais completo ("MERCADOLIVRE" em vez do cortado).
+        merchant.key = key;
+        merchant.name = entry.merchant;
+      }
       merchant.cents += entry.cents;
       merchant.count += 1;
-      merchants.set(key, merchant);
     }
     const categoryKey = entry.category ?? '';
     const category = categories.get(categoryKey) ?? { category: entry.category, cents: 0 };
@@ -96,9 +122,22 @@ function summarize(entries: SpendingEntry[], fixed: Set<string> = new Set()) {
   });
   const positive = [...categories.values()].reduce((total, row) => total + row.cents, 0) || 1;
   return {
-    merchants: [...merchants.values()].sort((a, b) => b.cents - a.cents).slice(0, 8),
+    merchants: merchants.sort((a, b) => b.cents - a.cents).slice(0, 8).map(({ name, cents, count, category }) => ({ name, cents, count, category })),
     categories: [...categories.values()].sort((a, b) => b.cents - a.cents).map((row) => ({ ...row, share: row.cents / positive })),
   };
+}
+
+/** Acima disso a porcentagem vira ruído (o anterior quase não teve gasto): mostra a diferença em reais. */
+export const LARGE_CHANGE_PERCENT = 200;
+
+/** Diferença em centavos contra o anterior, a partir da variação e do valor anterior. */
+export function changeDifferenceCents(changePercent: number, previousCents: number): number {
+  return Math.round((previousCents * changePercent) / 100);
+}
+
+/** True quando a variação deve aparecer em reais ("+R$ 788") e não em porcentagem. */
+export function isLargeChange(changePercent: number | undefined, previousCents: number | undefined): boolean {
+  return changePercent !== undefined && previousCents !== undefined && Math.abs(changePercent) >= LARGE_CHANGE_PERCENT;
 }
 
 /**

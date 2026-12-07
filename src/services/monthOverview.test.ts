@@ -81,3 +81,15 @@ describe('getSpendingComparison e a tela Gastos do mês', () => {
     expect(tile.previousCents).toBe(view.previousCents);
   });
 });
+
+describe('financiamento', () => {
+  it('fica fora dos parcelamentos e aparece como financiamento', async () => {
+    const { getFinancingPlans } = await import('./monthOverview');
+    const m = month({ bills: [
+      bill({ id: 'f', name: 'Financiamento', category: 'financiamento', type: 'parcela', amount: 692.51, installmentCurrent: 41, installmentTotal: 48 }),
+      bill({ id: 'p', name: 'Notebook', category: 'compras', type: 'parcela', amount: 300, installmentCurrent: 2, installmentTotal: 10 }),
+    ] });
+    expect(getInstallmentPlans(m).map((plan) => plan.name)).toEqual(['Notebook']);
+    expect(getFinancingPlans(m).map((plan) => plan.name)).toEqual(['Financiamento']);
+  });
+});

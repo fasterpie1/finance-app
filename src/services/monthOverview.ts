@@ -21,6 +21,18 @@ export interface InstallmentPlan {
  * para não contar duas vezes a conta que já veio na fatura importada.
  */
 export function getInstallmentPlans(month: BudgetMonth): InstallmentPlan[] {
+  return getAllInstallmentPlans(month).filter((plan) => plan.category !== 'financiamento');
+}
+
+/**
+ * Financiamentos (casa, carro): dívida longa com parcela fixa. Ficam fora de "Parcelamentos",
+ * que é para compras parceladas, e entram como custo fixo do mês.
+ */
+export function getFinancingPlans(month: BudgetMonth): InstallmentPlan[] {
+  return getAllInstallmentPlans(month).filter((plan) => plan.category === 'financiamento');
+}
+
+function getAllInstallmentPlans(month: BudgetMonth): InstallmentPlan[] {
   const invoices = month.creditCardInvoices ?? [];
   const pendingCardBills = getCardCharges(invoices, month.bills).pendingBills;
   const bills = [...month.bills.filter((bill) => !isOnCreditCardBill(bill)), ...pendingCardBills];

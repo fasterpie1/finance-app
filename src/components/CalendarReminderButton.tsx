@@ -18,6 +18,7 @@ export const CalendarReminderButton: React.FC<Props> = ({ added, loading = false
     disabled={added || loading}
     className={added ? 'theme-reminder-btn is-added' : 'theme-reminder-btn'}
     title={added ? t('reminderAddedTitle') : t('reminderAddTitle')}
+    aria-label={iconOnly ? (added ? t('reminderAddedTitle') : t('reminderAddTitle')) : undefined}
     style={{
       display: 'inline-flex', alignItems: 'center', gap: 5, border: `1px solid ${added ? '#173522' : '#1e2a3e'}`,
       borderRadius: 5, background: added ? '#0d1a12' : '#111520', color: added ? '#4ade80' : '#60a5fa',

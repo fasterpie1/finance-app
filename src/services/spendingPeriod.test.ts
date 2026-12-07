@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bill, BudgetMonth, CreditCardTransaction } from '../types';
-import { getSpendingPeriodView } from './spendingPeriod';
+import { changeDifferenceCents, getSpendingPeriodView, isLargeChange, merchantKey } from './spendingPeriod';
 
 function tx(merchant: string, cents: number, date: string, partial: Partial<CreditCardTransaction> = {}): CreditCardTransaction {
   return { id: `${merchant}-${date}-${cents}`, invoiceId: 'i', merchant, amountCents: cents, type: 'PURCHASE', owner: 'ME', date, category: 'alimentacao', ...partial };
@@ -52,5 +52,28 @@ describe('getSpendingPeriodView', () => {
     expect(view.totalCents).toBe(31000);
     expect(view.changePercent).toBeUndefined();
     expect(view.points.at(-1)).toBe(31000);
+  });
+});
+
+describe('merchantKey e mudanças grandes', () => {
+  it('junta nomes cortados pelo banco e números de pedido', () => {
+    expect(merchantKey('JAE*-*PEDIDO*63685414')).toBe(merchantKey('JAE'));
+    expect(merchantKey('MERCADO*MERCADOLIVR').length).toBeGreaterThan(0);
+    expect('mercado mercadolivre'.startsWith(merchantKey('MERCADO*MERCADOLIVR'))).toBe(true);
+  });
+
+  it('mostra em reais quando a variação passa de 200%', () => {
+    expect(isLargeChange(1442.3, 5000)).toBe(true);
+    expect(isLargeChange(32.7, 5000)).toBe(false);
+    expect(changeDifferenceCents(1442.3, 5000)).toBe(72115);
+  });
+});
+
+describe('merchantKey', () => {
+  it('junta nome cortado pelo banco e tira número de pedido', async () => {
+    const { merchantKey } = await import('./spendingPeriod');
+    expect(merchantKey('MERCADO*MERCADOLIVR')).toBe('mercado mercadolivr');
+    expect(merchantKey('JAE*-*PEDIDO*63685414')).toBe(merchantKey('JAE'));
+    expect(merchantKey('Uber 1234567')).toBe('uber');
   });
 });

@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import type { BudgetMonth } from '../types';
 import { centsToAmount } from '../services/cardTransactions';
+import { changeDifferenceCents, isLargeChange } from '../services/spendingPeriod';
 import { getInstallmentPlans, getInstallmentProjection, getSpendingComparison, getSubscriptionSummary } from '../services/monthOverview';
 import { usePreferences } from '../i18n';
 import { RollingNumber } from './RollingNumber';
@@ -102,7 +103,9 @@ export function MonthOverviewCards({ month, months, hideValues, invoiceCents, in
   const change = comparison.changePercent;
   const changeText = change === undefined || !comparison.previousName
     ? text.noPrevious
-    : `${change <= 0 ? '↓' : '↑'} ${Math.abs(change).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { maximumFractionDigits: 1 })}% ${text.vs(comparison.previousName, comparison.partial)}`;
+    : `${change <= 0 ? '↓' : '↑'} ${isLargeChange(change, comparison.previousCents)
+      ? (hideValues ? '••••' : money(Math.abs(changeDifferenceCents(change, comparison.previousCents ?? 0))))
+      : `${Math.abs(change).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { maximumFractionDigits: 1 })}%`} ${text.vs(comparison.previousName, comparison.partial)}`;
   const invoiceSub = !hasCardItems ? text.noInvoice : invoicePaid ? text.invoicePaid : invoiceDueDay ? text.due(invoiceDueDay) : '';
 
   return (
