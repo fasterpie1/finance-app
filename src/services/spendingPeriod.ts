@@ -24,6 +24,27 @@ export interface SpendingPeriodView {
   categories: Array<{ category?: CategoryId; cents: number; share: number }>;
   /** Lançamentos sem data ficam fora da visão semanal. */
   undatedCount: number;
+  /** Escopo usado: só o dia a dia (sem contas fixas) ou tudo. */
+  scope: SpendingScope;
+  /** Contas fixas do mesmo período (aluguel, condomínio, financiamento...), fora do total no escopo "dia a dia". */
+  fixedCents: number;
+}
+
+/**
+ * "daily": o que dá para controlar no dia a dia (compras, mercado, delivery). Contas mensais/fixas
+ * e financiamento são quase iguais todo mês e distorcem a comparação, então ficam à parte.
+ * "all": tudo o que saiu, como antes.
+ */
+export type SpendingScope = 'daily' | 'all';
+
+export const SPENDING_SCOPE_KEY = 'financa_spending_scope_v1';
+
+export function loadSpendingScope(): SpendingScope {
+  try { return localStorage.getItem(SPENDING_SCOPE_KEY) === 'all' ? 'all' : 'daily'; } catch { return 'daily'; }
+}
+
+export function saveSpendingScope(scope: SpendingScope): void {
+  try { localStorage.setItem(SPENDING_SCOPE_KEY, scope); } catch { /* armazenamento indisponível */ }
 }
 
 const DAY = 86_400_000;
@@ -60,7 +81,12 @@ function change(current: number, previous?: number): number | undefined {
 
 /** Contas mensais/fixas (aluguel, internet) não são "onde você gastou": entram nas categorias, não na lista de lugares. */
 function fixedBillIds(months: BudgetMonth[]): Set<string> {
-  return new Set(months.flatMap((month) => month.bills.filter((bill) => bill.type === 'mensal' || bill.type === 'fixa').map((bill) => `bill:${bill.id}`)));
+  return new Set(months.flatMap((month) => month.bills.filter(isFixedBill).map((bill) => `bill:${bill.id}`)));
+}
+
+/** Conta fixa do mês: mensal, fixa ou financiamento (dívida longa de parcela fixa). */
+export function isFixedBill(bill: BudgetMonth['bills'][number]): boolean {
+  return bill.type === 'mensal' || bill.type === 'fixa' || bill.category === 'financiamento';
 }
 
 /** Data (AAAA-MM-DD) de uma conta sem data: o vencimento dela, no mês em que está. */
@@ -150,15 +176,30 @@ export function getSpendingPeriodView(
   period: SpendingPeriod,
   locale: 'pt-BR' | 'en' = 'pt-BR',
   today = new Date(),
+  scope: SpendingScope = 'all',
+): SpendingPeriodView {
+  const all = buildView(months, anchor, period, locale, today, 'all');
+  if (scope === 'all') return all;
+  const daily = buildView(months, anchor, period, locale, today, 'daily');
+  return { ...daily, fixedCents: Math.max(0, all.totalCents - daily.totalCents) };
+}
+
+function buildView(
+  months: BudgetMonth[],
+  anchor: BudgetMonth,
+  period: SpendingPeriod,
+  locale: 'pt-BR' | 'en',
+  today: Date,
+  scope: SpendingScope,
 ): SpendingPeriodView {
   const sorted = [...months].sort((a, b) => order(a) - order(b));
   const anchorOrder = order(anchor);
   const todayOrder = today.getFullYear() * 12 + today.getMonth();
   const inProgress = anchorOrder === todayOrder;
   const monthShort = (index: number, year: number) => new Intl.DateTimeFormat(locale === 'en' ? 'en' : 'pt-BR', { month: 'short' }).format(new Date(year, index, 1)).replace('.', '');
-  const entriesOf = (month: BudgetMonth) => getSpendingEntries(month);
-  const findMonth = (monthOrder: number) => sorted.find((month) => order(month) === monthOrder);
   const fixed = fixedBillIds(sorted);
+  const entriesOf = (month: BudgetMonth) => scope === 'daily' ? getSpendingEntries(month).filter((entry) => !fixed.has(entry.id)) : getSpendingEntries(month);
+  const findMonth = (monthOrder: number) => sorted.find((month) => order(month) === monthOrder);
   const dueDays = billDueDays(sorted);
   const dueDates = billDueDates(sorted);
 
@@ -193,6 +234,8 @@ export function getSpendingPeriodView(
       previousLabel: locale === 'en' ? 'previous 7 days' : '7 dias anteriores',
       ...summarize(current, fixed),
       undatedCount,
+      scope,
+      fixedCents: 0,
     };
   }
 
@@ -223,6 +266,8 @@ export function getSpendingPeriodView(
       previousLabel: previousMonth ? previousMonth.name.toLocaleLowerCase(locale) : '',
       ...summarize(entries, fixed),
       undatedCount: 0,
+      scope,
+      fixedCents: 0,
     };
   }
 
@@ -257,5 +302,7 @@ export function getSpendingPeriodView(
     previousLabel: period === 'year' ? String(anchor.year - 1) : (locale === 'en' ? 'previous 6 months' : '6 meses anteriores'),
     ...summarize(currentByMonth.flat(), fixed),
     undatedCount: 0,
+    scope,
+    fixedCents: 0,
   };
 }

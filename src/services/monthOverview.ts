@@ -1,7 +1,7 @@
 import { getMonthIndex, type BudgetMonth, type CategoryId } from '../types';
 import { amountToCents, getCardCharges, getPersonalImpactCents, isOnCreditCardBill } from './cardTransactions';
 import { getPreviousCalendarMonth, getSpendingEntries } from './spendingInsights';
-import { getSpendingPeriodView } from './spendingPeriod';
+import { getSpendingPeriodView, type SpendingScope } from './spendingPeriod';
 
 export interface InstallmentPlan {
   id: string;
@@ -96,8 +96,8 @@ export interface SpendingComparison {
  * (getSpendingPeriodView, aba Mês): com o mês em andamento, o anterior entra só até o mesmo dia,
  * e contas sem data contam no dia do vencimento. Assim o card e a tela mostram o mesmo número.
  */
-export function getSpendingComparison(month: BudgetMonth, months: BudgetMonth[], today = new Date()): SpendingComparison {
-  const view = getSpendingPeriodView(months.some((item) => item.id === month.id) ? months : [...months, month], month, 'month', 'pt-BR', today);
+export function getSpendingComparison(month: BudgetMonth, months: BudgetMonth[], today = new Date(), scope: SpendingScope = 'all'): SpendingComparison {
+  const view = getSpendingPeriodView(months.some((item) => item.id === month.id) ? months : [...months, month], month, 'month', 'pt-BR', today, scope);
   const previous = getPreviousCalendarMonth(month, months);
   return {
     cents: view.totalCents,

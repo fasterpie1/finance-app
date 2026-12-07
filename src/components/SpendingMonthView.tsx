@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { BudgetMonth } from '../types';
 import { centsToAmount } from '../services/cardTransactions';
-import { changeDifferenceCents, getSpendingPeriodView, isLargeChange, type SpendingPeriod } from '../services/spendingPeriod';
+import { changeDifferenceCents, getSpendingPeriodView, isLargeChange, loadSpendingScope, saveSpendingScope, type SpendingPeriod, type SpendingScope } from '../services/spendingPeriod';
 import { safeSetItem } from '../services/safeStorage';
 import { usePreferences } from '../i18n';
 import { RollingNumber } from './RollingNumber';
@@ -12,6 +12,8 @@ interface Props {
   hideValues: boolean;
   onTogglePrivacy: () => void;
   onBack: () => void;
+  /** Abre as contas mensais e fixas no dashboard. */
+  onOpenFixed: () => void;
 }
 
 const PERIODS: SpendingPeriod[] = ['week', 'month', 'semester', 'year'];
@@ -37,6 +39,10 @@ const copy = {
     noCategory: 'Sem categoria',
     empty: 'Nenhum gasto nesse período.',
     undated: (n: number) => `${n} lançamento${n === 1 ? '' : 's'} sem data ficaram fora da semana.`,
+    scopes: { daily: 'Dia a dia', all: 'Tudo' } as Record<SpendingScope, string>,
+    scopeLabel: 'O que entra no total',
+    fixedLine: (amount: string) => `+ ${amount} em contas fixas`,
+    fixedIncluded: 'Inclui contas fixas e financiamento',
   },
   en: {
     title: 'Spending',
@@ -57,6 +63,10 @@ const copy = {
     noCategory: 'Uncategorized',
     empty: 'No spending in this period.',
     undated: (n: number) => `${n} undated entr${n === 1 ? 'y was' : 'ies were'} left out of the week.`,
+    scopes: { daily: 'Day to day', all: 'Everything' } as Record<SpendingScope, string>,
+    scopeLabel: 'What the total includes',
+    fixedLine: (amount: string) => `+ ${amount} in fixed bills`,
+    fixedIncluded: 'Includes fixed bills and financing',
   },
 } as const;
 
@@ -75,11 +85,16 @@ const TOP = 10;
 const BOTTOM = 150;
 
 /** Tela de gastos: total, comparação com o período anterior, onde mais gastou e categorias. */
-export function SpendingMonthView({ month, months, hideValues, onTogglePrivacy, onBack }: Props) {
+export function SpendingMonthView({ month, months, hideValues, onTogglePrivacy, onBack, onOpenFixed }: Props) {
   const { locale, formatMoney, categoryColor, categoryLabel } = usePreferences();
   const text = copy[locale];
   const [period, setPeriod] = useState<SpendingPeriod>(loadPeriod);
-  const view = useMemo(() => getSpendingPeriodView(months, month, period, locale), [months, month, period, locale]);
+  const [scope, setScope] = useState<SpendingScope>(loadSpendingScope);
+  const view = useMemo(() => getSpendingPeriodView(months, month, period, locale, new Date(), scope), [months, month, period, locale, scope]);
+  const pickScope = (next: SpendingScope) => {
+    setScope(next);
+    saveSpendingScope(next);
+  };
   const money = (cents: number) => hideValues ? '••••' : formatMoney(centsToAmount(cents));
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -108,7 +123,7 @@ export function SpendingMonthView({ month, months, hideValues, onTogglePrivacy, 
     : isLargeChange(change, view.previousCents)
       ? `${change > 0 ? '+' : '−'}${money(Math.abs(changeDifferenceCents(change, view.previousCents ?? 0)))}`
       : `${Math.abs(change).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { maximumFractionDigits: 1 })}%`;
-  const chartKey = `${period}:${month.id}`;
+  const chartKey = `${period}:${scope}:${month.id}`;
 
   return (
     <section className="spending-view" aria-labelledby="spending-view-title">
@@ -126,7 +141,15 @@ export function SpendingMonthView({ month, months, hideValues, onTogglePrivacy, 
       </div>
 
       <div className="spending-view-total">
-        <span className="spending-view-label">{text.heading(period, month)}</span>
+        <div className="spending-view-label-row">
+          <span className="spending-view-label">{text.heading(period, month)}</span>
+          <div className="spending-view-scope" role="radiogroup" aria-label={text.scopeLabel} style={{ '--scope-index': scope === 'daily' ? 0 : 1 } as CSSProperties}>
+            <span className="spending-view-scope-pill" aria-hidden="true" />
+            {(['daily', 'all'] as SpendingScope[]).map((item) => (
+              <button key={item} type="button" role="radio" aria-checked={scope === item} className={scope === item ? 'is-active' : undefined} onClick={() => pickScope(item)}>{text.scopes[item]}</button>
+            ))}
+          </div>
+        </div>
         <strong>{hideValues ? '••••' : <RollingNumber key={chartKey} rollOnMount value={formatMoney(centsToAmount(view.totalCents))} duration={800} />}</strong>
         <span className="spending-view-change">
           {change !== undefined && view.previousLabel && (
@@ -137,6 +160,13 @@ export function SpendingMonthView({ month, months, hideValues, onTogglePrivacy, 
           )}
           <span className="spending-view-muted">{change !== undefined && view.previousLabel ? text.vs(view.previousLabel, view.partial, period) : changeText}</span>
         </span>
+        {scope === 'daily' && view.fixedCents > 0 && (
+          <button type="button" className="spending-view-fixed" onClick={onOpenFixed}>
+            {text.fixedLine(money(view.fixedCents))}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+        )}
+        {scope === 'all' && <span className="spending-view-fixed-note">{text.fixedIncluded}</span>}
       </div>
 
       <figure className="spending-view-chart">

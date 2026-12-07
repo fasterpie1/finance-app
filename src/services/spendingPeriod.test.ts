@@ -77,3 +77,21 @@ describe('merchantKey', () => {
     expect(merchantKey('Uber 1234567')).toBe('uber');
   });
 });
+
+describe('escopo dia a dia', () => {
+  const fixedBills: Bill[] = [
+    { id: 'cond', name: 'Condomínio', category: 'condominio', amount: 690, dueDay: 5, type: 'mensal', isPaid: true, month: 'Dezembro', note: '' },
+    { id: 'fin', name: 'Financiamento', category: 'financiamento', amount: 692.51, dueDay: 5, type: 'parcela', isPaid: true, month: 'Dezembro', note: '', installmentCurrent: 41, installmentTotal: 48 },
+  ];
+  const withFixed = month('Dezembro', 2026, [tx('Mercado', 8000, '2026-12-01')], fixedBills);
+
+  it('tira contas fixas e financiamento do total e mostra o valor delas à parte', () => {
+    const daily = getSpendingPeriodView([withFixed], withFixed, 'month', 'pt-BR', TODAY, 'daily');
+    const all = getSpendingPeriodView([withFixed], withFixed, 'month', 'pt-BR', TODAY, 'all');
+    expect(all.totalCents).toBe(8000 + 69000 + 69251);
+    expect(daily.totalCents).toBe(8000);
+    expect(daily.fixedCents).toBe(69000 + 69251);
+    expect(daily.categories.map((row) => row.category)).toEqual(['alimentacao']);
+    expect(daily.merchants.map((row) => row.name)).toEqual(['Mercado']);
+  });
+});

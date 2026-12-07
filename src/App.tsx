@@ -250,13 +250,13 @@ function ProgressBar({ value, max, color }: { value: number; max: number; color?
 }
 
 /* ─── Collapsible Section ─── */
-function CollapsibleSection({ title, count, totalAmount, isOpen, onToggle, rightAction, children, hideValues, editMode }: {
-  title: string; count?: number; totalAmount?: number; isOpen: boolean; onToggle: () => void; rightAction?: React.ReactNode; children: React.ReactNode; hideValues?: boolean; editMode?: boolean;
+function CollapsibleSection({ id, title, count, totalAmount, isOpen, onToggle, rightAction, children, hideValues, editMode }: {
+  id?: string; title: string; count?: number; totalAmount?: number; isOpen: boolean; onToggle: () => void; rightAction?: React.ReactNode; children: React.ReactNode; hideValues?: boolean; editMode?: boolean;
 }) {
   const { formatMoney } = usePreferences();
   const contentId = useId();
   return (
-    <section className="app-section" style={{ background: '#111', border: `1px solid ${editMode ? '#2a3a4a' : '#1a1a1a'}`, borderRadius: 10, padding: '14px 16px', transition: 'border-color 0.2s', position: 'relative' }}>
+    <section id={id} className="app-section" style={{ background: '#111', border: `1px solid ${editMode ? '#2a3a4a' : '#1a1a1a'}`, borderRadius: 10, padding: '14px 16px', transition: 'border-color 0.2s', position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isOpen && !editMode ? 12 : 0, transition: 'margin-bottom 180ms ease' }}>
         <div className="app-section-toggle" role={editMode ? undefined : 'button'} tabIndex={editMode ? -1 : 0} aria-expanded={isOpen} aria-controls={contentId} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: editMode ? 'default' : 'pointer', flex: 1 }} onClick={editMode ? undefined : onToggle} onKeyDown={editMode ? undefined : (event) => activateOnKey(event, onToggle)}>
           {!editMode && <IconChevron open={isOpen} />}
@@ -994,7 +994,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
 
       case 'fixed':
         return (
-          <CollapsibleSection key="fixed" title={t('monthlyFixedBills')} count={db.fixedBills.length} totalAmount={fixedTotal} isOpen={isSectionOpen('fixed')} onToggle={() => toggleSection('fixed')} hideValues={hideValues} editMode={editMode} rightAction={
+          <CollapsibleSection key="fixed" id="fixed-bills" title={t('monthlyFixedBills')} count={db.fixedBills.length} totalAmount={fixedTotal} isOpen={isSectionOpen('fixed')} onToggle={() => toggleSection('fixed')} hideValues={hideValues} editMode={editMode} rightAction={
             <button type="button" onClick={() => toggleAdd('fixed')} className={addSection === 'fixed' ? 'theme-add-toggle is-active' : 'theme-add-toggle'} style={{ background: addSection === 'fixed' ? '#111520' : 'transparent', border: `1px solid ${addSection === 'fixed' ? '#1e2a3e' : '#1e1e1e'}`, borderRadius: 6, color: addSection === 'fixed' ? '#60a5fa' : '#8b8b8b', cursor: 'pointer', fontSize: 11, padding: '7px 12px', minHeight: 32, transition: 'all 0.15s' }}>
               {addSection === 'fixed' ? t('cancel') : t('add')}
             </button>
@@ -1480,6 +1480,11 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             hideValues={hideValues}
             onTogglePrivacy={togglePrivacy}
             onBack={() => { setSpendingViewOpen(false); scrollToWhenReady('month-overview'); }}
+            onOpenFixed={() => {
+              setSpendingViewOpen(false);
+              setSections((prev) => { const next = { ...prev, fixed: true }; saveSections(next); return next; });
+              scrollToWhenReady('fixed-bills');
+            }}
           />
         )}
 

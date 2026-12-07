@@ -1,7 +1,7 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { BudgetMonth } from '../types';
 import { centsToAmount } from '../services/cardTransactions';
-import { changeDifferenceCents, isLargeChange } from '../services/spendingPeriod';
+import { changeDifferenceCents, isLargeChange, loadSpendingScope } from '../services/spendingPeriod';
 import { getInstallmentPlans, getInstallmentProjection, getSpendingComparison, getSubscriptionSummary } from '../services/monthOverview';
 import { usePreferences } from '../i18n';
 import { RollingNumber } from './RollingNumber';
@@ -35,6 +35,7 @@ const copy = {
     subscriptionsCount: (n: number) => n === 1 ? '1 neste mês' : `${n} neste mês`,
     noSubscriptions: 'Nenhuma lançada',
     spending: 'Gastos do mês',
+    spendingDaily: 'Gastos do dia a dia',
     vs: (name: string, partial: boolean) => partial ? `vs ${name.slice(0, 3).toLocaleLowerCase('pt-BR')}. até hoje` : `vs ${name.toLocaleLowerCase('pt-BR')}`,
     noPrevious: 'Sem mês anterior para comparar',
   },
@@ -53,6 +54,7 @@ const copy = {
     subscriptionsCount: (n: number) => n === 1 ? '1 this month' : `${n} this month`,
     noSubscriptions: 'None recorded',
     spending: 'Spending this month',
+    spendingDaily: 'Day-to-day spending',
     vs: (name: string, partial: boolean) => partial ? `vs ${name.slice(0, 3)} so far` : `vs ${name}`,
     noPrevious: 'No previous month to compare',
   },
@@ -97,7 +99,8 @@ export function MonthOverviewCards({ month, months, hideValues, invoiceCents, in
   const plans = useMemo(() => getInstallmentPlans(month), [month]);
   const projection = useMemo(() => getInstallmentProjection(plans, 6), [plans]);
   const subscriptions = useMemo(() => getSubscriptionSummary(month), [month]);
-  const comparison = useMemo(() => getSpendingComparison(month, months), [month, months]);
+  const [scope] = useState(loadSpendingScope);
+  const comparison = useMemo(() => getSpendingComparison(month, months, new Date(), scope), [month, months, scope]);
   const maxProjection = Math.max(1, ...projection);
 
   const change = comparison.changePercent;
@@ -138,7 +141,7 @@ export function MonthOverviewCards({ month, months, hideValues, invoiceCents, in
           <span className="month-overview-sub">{subscriptions.count ? text.subscriptionsCount(subscriptions.count) : text.noSubscriptions}</span>
         </Tile>
 
-        <Tile label={text.spending} onClick={onOpenSpending} ariaLabel={`${text.spending}: ${hideValues ? '••••' : money(comparison.cents)}. ${changeText}`}>
+        <Tile label={scope === 'daily' ? text.spendingDaily : text.spending} onClick={onOpenSpending} ariaLabel={`${scope === 'daily' ? text.spendingDaily : text.spending}: ${hideValues ? '••••' : money(comparison.cents)}. ${changeText}`}>
           <span className="month-overview-value">{value(comparison.cents)}</span>
           <span className={`month-overview-sub${change === undefined ? '' : change <= 0 ? ' is-good' : ' is-bad'}`}>{changeText}</span>
           <Sparkline current={comparison.cumulative} previous={comparison.previousCumulative} />
