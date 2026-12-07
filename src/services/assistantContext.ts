@@ -13,6 +13,17 @@ import {
 } from './cardTransactions';
 import { getInvoiceCardLabel, groupInvoicesByCard, resolveBillCardId, resolveInvoiceCardId, type PaymentCard } from './paymentCards';
 import { getCardCategoryAmountCents, getCardChartCategories, getCardChartMonths, getCategoryChartData } from './financeCharts';
+import {
+  buildAppKnowledgeSection,
+  buildInstallmentsSection,
+  buildPeriodCategorySection,
+  buildRepeatedChargesSection,
+  buildSubscriptionsLine,
+  buildTimeSection,
+  describeMonthStatus,
+  getCalendarMonth,
+  resolveQuestionPeriod,
+} from './assistantInsights';
 
 /**
  * Tudo que a assistente precisa para enxergar o aplicativo inteiro. As somas vêm das mesmas
@@ -29,7 +40,7 @@ export interface AssistantUniverse {
   dashboard: { totalPlanned: number; totalPaid: number; remaining: number };
 }
 
-export type AssistantIntent = 'greeting' | 'comparison' | 'category' | 'chart' | 'diagnosis' | 'savings' | 'goal' | 'bills' | 'cashflow' | 'invoice' | 'action' | 'calendar' | 'app_help' | 'general';
+export type AssistantIntent = 'greeting' | 'comparison' | 'category' | 'chart' | 'diagnosis' | 'savings' | 'goal' | 'bills' | 'cashflow' | 'invoice' | 'action' | 'calendar' | 'app_help' | 'recurring' | 'installments' | 'period' | 'general';
 
 export function classifyAssistantIntents(question: string, universe: AssistantUniverse, hasImage = false): AssistantIntent[] {
   const value = normalize(question);
@@ -46,6 +57,11 @@ export function classifyAssistantIntents(question: string, universe: AssistantUn
   if (/\b(saldo|fluxo de caixa|dispon\w*|previs\w*|projec\w*|cash flow|balance)\b/.test(value)) intents.add('cashflow');
   if (/\b(diagnostico|financeiramente|receita|renda|income|financial health)\b/.test(value)) intents.add('diagnosis');
   if (/\b(agenda|lembrete|evento|calendar|reminder|event)\b/.test(value)) intents.add('calendar');
+  // Gastos que se repetem / candidatos a fixo / assinaturas: precisam de vários meses, não do detalhe de um.
+  if (/\b(repet\w*|recorr\w*|recurring|fix[oa]s?|assinatur\w*|subscription\w*|todo mes|todos os meses|sempre (?:pago|gasto|compro))\b/.test(value)) intents.add('recurring');
+  if (/\b(parcel\w*|installment\w*|comprometid\w*)\b/.test(value)) intents.add('installments');
+  if ((/\b(?:ultimos|ultimas|last)\s+(?:\d{1,2}|dois|duas|tres|quatro|cinco|seis|doze|two|three|six|twelve)\b/.test(value) && /\b(?:meses|months)\b/.test(value))
+    || /\b(?:tirando|exceto|excluindo|except|excluding)\b/.test(value)) intents.add('period');
   const actionWords = /\b(crie|criar|adicion(?:e|a|ar|em)|lanc(?:e|a|ar|em)|registr(?:e|a|ar|em)|alter(?:e|a|ar|em)|mud(?:e|a|ar|em)|marqu(?:e|em)|marcar|pagu(?:e|em)|pagar|remov(?:a|er|am)|exclu(?:a|ir|am)|mov(?:a|er|am)|atribu(?:a|ir|am)|categorize|categorizar|create|add|update|delete)\b/g;
   if ([...value.matchAll(actionWords)].some((match) => !/\b(nao|nunca|sem|not|don't|do not)(?:\s+\w+){0,3}\s*$/.test(value.slice(0, match.index)))) intents.add('action');
   if (/\b(o que voce consegue fazer|o que posso fazer|como funciona|what can you do)\b/.test(value)) intents.add('app_help');
@@ -110,7 +126,7 @@ export function buildOverviewSection(universe: AssistantUniverse): string {
       .filter((entry) => entry.cents !== 0)
       .map((entry) => `${entry.cardId ? getInvoiceCardLabel({ cardId: entry.cardId }, cards) || 'cartão removido' : 'sem cartão'} ${money(centsToAmount(entry.cents))}`)
       .join(', ');
-    const mark = month.id === universe.selectedMonth.id ? ' ← mês aberto na tela' : '';
+    const mark = ` [${describeMonthStatus(month)}${month.id === universe.selectedMonth.id ? ', aberto na tela' : ''}]`;
     return `- ${monthLabel(month)}${mark}: entrada ${money(month.income)} | contas fora do cartão ${money(plainTotal)} (pagas ${money(plainPaid)}) | fatura ${money(centsToAmount(charges.totalCents))} (minha parte ${money(centsToAmount(charges.personalCents))})${perCard ? ` | por cartão: ${perCard}` : ''} | ${invoices.reduce((sum, invoice) => sum + invoice.transactions.length, 0)} lançamentos no cartão`;
   });
   return `MESES CADASTRADOS (visão geral — o detalhe linha a linha só vem quando você pedir):\n${lines.join('\n')}`;
@@ -227,9 +243,10 @@ function mentionedQuestionMonths(universe: AssistantUniverse, question: string):
   const relativeMonths = /\b(este mes|esse mes|neste mes|nesse mes|deste mes|desse mes|mes atual|this month|current month|mes passado|mes anterior|last month|previous month)\b/g;
   for (const match of value.matchAll(relativeMonths)) {
     const previous = /passado|anterior|last|previous/.test(match[0]);
-    const month = previous
-      ? universe.months[universe.months.findIndex((candidate) => candidate.id === universe.selectedMonth.id) - 1]
-      : universe.selectedMonth;
+    // "Mês passado" e "este mês" seguem o calendário de hoje; a tela pode estar em outro mês.
+    const anchor = getCalendarMonth(universe) ?? universe.selectedMonth;
+    const anchorIndex = universe.months.findIndex((candidate) => candidate.id === anchor.id);
+    const month = previous ? universe.months[anchorIndex - 1] : anchor;
     if (month) mentions.push({ month, index: match.index });
   }
   return mentions.sort((a, b) => a.index - b.index)
@@ -606,12 +623,40 @@ export function buildAssistantDataSection(universe: AssistantUniverse, detailMon
     && !includes('action'),
   );
   const charges = getCardCharges(selectedMonth.creditCardInvoices ?? [], selectedMonth.bills);
-  const today = new Date();
-  const dateLabel = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const source = question ? resolveAssistantPaymentSource(question) : 'all';
+  const periodSource = source === 'credit' ? 'card' : source === 'debit_pix' ? 'account' : 'all';
+  const period = question ? resolveQuestionPeriod(universe, question) : undefined;
+  // Perguntas de hábito (repetições, fixos, assinaturas) só precisam da tabela pronta: poucas linhas,
+  // sem o detalhe de um mês inteiro. Economiza tokens e evita a IA dizer que "não tem outros meses".
+  if (!allData && period && includes('recurring') && !includes('action', 'calendar', 'invoice')) {
+    return [
+      'CONTEXTO FINANCEIRO: dados calculados pelo app; sem integração bancária externa.',
+      buildTimeSection(universe),
+      buildAppKnowledgeSection(['owner', 'bills', 'subscriptions', 'recurring']),
+      buildRepeatedChargesSection(universe, period, periodSource),
+      buildSubscriptionsLine(universe, getCalendarMonth(universe) ?? selectedMonth),
+      ...(includes('installments') ? [buildInstallmentsSection(universe, getCalendarMonth(universe) ?? selectedMonth)] : []),
+      'Use somente os dados apresentados; se um mês, valor ou detalhe não estiver disponível, informe a limitação.',
+    ].join('\n');
+  }
+  const periodTable = !allData && !focusedCategoryComparison && period?.explicit && period.months.length > 1 && includes('period', 'category', 'comparison', 'general', 'savings', 'diagnosis')
+    ? buildPeriodCategorySection(universe, period, periodSource, categoryFilter)
+    : undefined;
+  // Só as linhas de "como o app funciona" que a pergunta usa: cada uma custa ~30 tokens.
+  const knowledgeTopics: Parameters<typeof buildAppKnowledgeSection>[0] = allData ? [] : [
+    ...(includes('diagnosis', 'savings', 'goal', 'cashflow') ? ['budget' as const] : []),
+    ...(includes('diagnosis', 'savings', 'category', 'comparison', 'period') ? ['owner' as const] : []),
+    ...(includes('bills') ? ['bills' as const] : []),
+    ...(includes('invoice') || (includes('category') && periodSource === 'card') ? ['card' as const] : []),
+    ...(includes('installments') ? ['installments' as const] : []),
+    ...(includes('goal') ? ['goal' as const] : []),
+  ];
   return [
     'CONTEXTO FINANCEIRO: dados calculados pelo app; sem integração bancária externa.',
-    `Mês aberto na tela: ${monthLabel(selectedMonth)}`,
-    ...(includes('comparison', 'bills', 'cashflow') ? [`Data local de hoje: ${dateLabel}`] : []),
+    buildTimeSection(universe),
+    ...(periodTable ? [periodTable] : []),
+    ...(knowledgeTopics.length > 0 ? [buildAppKnowledgeSection(knowledgeTopics)] : []),
+    ...(includes('installments') ? [buildInstallmentsSection(universe, getCalendarMonth(universe) ?? selectedMonth)] : []),
     ...(includes('diagnosis', 'savings', 'goal', 'cashflow', 'general')
       ? [`Entrada ${money(selectedMonth.income)} | previsto em contas ${money(dashboard.totalPlanned)} | já pago ${money(dashboard.totalPaid)} | pendente ${money(dashboard.totalPlanned - dashboard.totalPaid)} | sobra prevista ${money(dashboard.remaining)}`]
       : []),
@@ -625,7 +670,7 @@ export function buildAssistantDataSection(universe: AssistantUniverse, detailMon
       ? [`Fatura ${monthLabel(selectedMonth)}: bruto ${money(centsToAmount(charges.totalCents))} | minha parte ${money(centsToAmount(charges.personalCents))} | terceiros ${money(centsToAmount(charges.thirdPartyCents))}`]
       : []),
     ...(focusedCategoryComparison ? [buildCategoryComparisonSection(universe, question ?? '', categoryFilter)]
-      : includes('comparison', 'chart', 'diagnosis', 'savings', 'general') ? [buildOverviewSection(universe)] : []),
+      : includes('comparison', 'chart', 'diagnosis', 'savings', 'general') && !periodTable ? [buildOverviewSection(universe)] : []),
     ...(includes('chart', 'comparison', 'diagnosis', 'savings') && !(focusedCategoryComparison && !includes('chart')) ? [buildChartDataSection(universe)] : []),
     ...(includes('category', 'comparison', 'chart', 'diagnosis', 'savings', 'invoice', 'action', 'general') && detailMonth.id !== selectedMonth.id && !focusedCategoryComparison
       ? [`Categorias do mês aberto ${monthLabel(selectedMonth)} para comparação:`, categorySection(selectedMonth), '']
@@ -664,10 +709,13 @@ export function resolveMonthRef(universe: AssistantUniverse, reference?: string)
   const raw = (reference ?? '').trim();
   const value = normalize(raw);
   if (!value) return universe.selectedMonth;
-  if (CURRENT_REFS.includes(value)) return universe.selectedMonth;
+  // "Este mês" e "mês passado" seguem o calendário de hoje quando esse mês está cadastrado.
+  const calendarMonth = getCalendarMonth(universe);
+  if (CURRENT_REFS.includes(value)) return value === 'aberto' ? universe.selectedMonth : calendarMonth ?? universe.selectedMonth;
   const selectedIndex = universe.months.findIndex((month) => month.id === universe.selectedMonth.id);
   if (PREVIOUS_REFS.includes(value)) {
-    return universe.months[selectedIndex - 1] ?? universe.months.find((month) => month.id !== universe.selectedMonth.id);
+    const anchorIndex = calendarMonth ? universe.months.findIndex((month) => month.id === calendarMonth.id) : selectedIndex;
+    return universe.months[anchorIndex - 1] ?? universe.months.find((month) => month.id !== universe.selectedMonth.id);
   }
   const parts = value.split(' ');
   const named = universe.months.filter((month) => normalize(month.name) === parts[0] || normalize(monthLabel(month)) === value);
@@ -714,6 +762,9 @@ export function buildProtocolSection(universe: AssistantUniverse, intents: Assis
     lines.push(buildCardsSection(universe));
     lines.push(buildCategoryNamesSection(universe.categoryNames));
   }
+  if (active.has('recurring')) lines.push('Gastos repetidos/fixos: use a tabela REPETIÇÕES. Candidato a fixo = aparece em todos ou quase todos os meses do período com valor estável, ou é assinatura. Liste os melhores candidatos (nome, média, em quantos meses) e diga em meia linha por quê; itens "já cadastrada como fixa" não são novidade. Sugira cadastrar os novos como conta fixa. Se a tabela estiver vazia, diga isso; não diga que faltam dados de outros meses.');
+  if (active.has('installments')) lines.push('Parcelas: use a seção PARCELAS; o comprometido por mês já está calculado. Não some parcelas de novo.');
+  if (active.has('period')) lines.push('Período: use o período e as colunas já resolvidos pelo app (GASTO POR CATEGORIA ou REPETIÇÕES); respeite meses excluídos pelo usuário.');
   if (active.has('calendar')) lines.push('Agenda: use somente ações create_bill_reminder, create_invoice_reminder, create_event, list_events, update_event ou delete_event; se faltar título, data ou horário do evento, pergunte em response.');
   if (active.has('app_help')) lines.push('Descreva somente módulos visíveis no app: dashboard, cartão/faturas, categorias, assistente e, quando configurado, Google Agenda. Não alegue conexão bancária automática.');
   return lines.join('\n');

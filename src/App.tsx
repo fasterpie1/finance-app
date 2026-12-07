@@ -6,6 +6,9 @@ import { LiquidNavIndicator } from './components/LiquidNavIndicator';
 import { RollingNumber } from './components/RollingNumber';
 import { SummaryCard } from './components/SummaryCard';
 import { MonthlyLimitHero } from './components/MonthlyLimitHero';
+import { MonthOverviewCards } from './components/MonthOverviewCards';
+import { InstallmentsOverview } from './components/InstallmentsOverview';
+import { SpendingMonthView } from './components/SpendingMonthView';
 import { CategoryBudgetLimits } from './components/CategoryBudgetLimits';
 import { QuickEntrySheet, type QuickEntryMode } from './components/QuickEntrySheet';
 import { SavedWave } from './components/SavedWave';
@@ -247,13 +250,13 @@ function ProgressBar({ value, max, color }: { value: number; max: number; color?
 }
 
 /* ─── Collapsible Section ─── */
-function CollapsibleSection({ title, count, totalAmount, isOpen, onToggle, rightAction, children, hideValues, editMode }: {
-  title: string; count?: number; totalAmount?: number; isOpen: boolean; onToggle: () => void; rightAction?: React.ReactNode; children: React.ReactNode; hideValues?: boolean; editMode?: boolean;
+function CollapsibleSection({ id, title, count, totalAmount, isOpen, onToggle, rightAction, children, hideValues, editMode }: {
+  id?: string; title: string; count?: number; totalAmount?: number; isOpen: boolean; onToggle: () => void; rightAction?: React.ReactNode; children: React.ReactNode; hideValues?: boolean; editMode?: boolean;
 }) {
   const { formatMoney } = usePreferences();
   const contentId = useId();
   return (
-    <section className="app-section" style={{ background: '#111', border: `1px solid ${editMode ? '#2a3a4a' : '#1a1a1a'}`, borderRadius: 10, padding: '14px 16px', transition: 'border-color 0.2s', position: 'relative' }}>
+    <section id={id} className="app-section" style={{ background: '#111', border: `1px solid ${editMode ? '#2a3a4a' : '#1a1a1a'}`, borderRadius: 10, padding: '14px 16px', transition: 'border-color 0.2s', position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: isOpen && !editMode ? 12 : 0, transition: 'margin-bottom 180ms ease' }}>
         <div className="app-section-toggle" role={editMode ? undefined : 'button'} tabIndex={editMode ? -1 : 0} aria-expanded={isOpen} aria-controls={contentId} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: editMode ? 'default' : 'pointer', flex: 1 }} onClick={editMode ? undefined : onToggle} onKeyDown={editMode ? undefined : (event) => activateOnKey(event, onToggle)}>
           {!editMode && <IconChevron open={isOpen} />}
@@ -300,6 +303,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   );
   const paymentCards = usePaymentCards(userId);
   const [tab, setTab] = useState<Tab>('dashboard');
+  // Tela "Gastos do mês", aberta pelo resumo do mês; trocar de aba volta ao dashboard normal.
+  const [spendingViewOpen, setSpendingViewOpen] = useState(false);
+  if (tab !== 'dashboard' && spendingViewOpen) setSpendingViewOpen(false);
   const celebratedPaidMonths = useRef(new Set<string>());
   const [paymentCelebrationKey, setPaymentCelebrationKey] = useState(0);
   // Direção da troca de aba: a tela nova desliza a partir do lado da aba tocada.
@@ -484,6 +490,20 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const isSectionOpen = (key: string, defaultOpen = true) => sections[key] ?? defaultOpen;
   const toggleSection = (key: string) => {
     setSections((prev) => { const next = { ...prev, [key]: !(prev[key] ?? true) }; saveSections(next); return next; });
+  };
+  // Leva até um bloco depois que a aba/seção renderizou (troca de aba anima ~400 ms).
+  const scrollToWhenReady = (elementId: string) => {
+    let tries = 0;
+    const attempt = () => {
+      const element = document.getElementById(elementId);
+      if (element) {
+        const header = document.querySelector('.app-header')?.getBoundingClientRect().height ?? 0;
+        window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY - header - 12, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      } else if (tries++ < 10) {
+        window.setTimeout(attempt, 80);
+      }
+    };
+    window.setTimeout(attempt, 120);
   };
   // Layout order
   const [layoutOrder, setLayoutOrder] = useState<SectionId[]>(loadLayoutOrder);
@@ -974,7 +994,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
 
       case 'fixed':
         return (
-          <CollapsibleSection key="fixed" title={t('monthlyFixedBills')} count={db.fixedBills.length} totalAmount={fixedTotal} isOpen={isSectionOpen('fixed')} onToggle={() => toggleSection('fixed')} hideValues={hideValues} editMode={editMode} rightAction={
+          <CollapsibleSection key="fixed" id="fixed-bills" title={t('monthlyFixedBills')} count={db.fixedBills.length} totalAmount={fixedTotal} isOpen={isSectionOpen('fixed')} onToggle={() => toggleSection('fixed')} hideValues={hideValues} editMode={editMode} rightAction={
             <button type="button" onClick={() => toggleAdd('fixed')} className={addSection === 'fixed' ? 'theme-add-toggle is-active' : 'theme-add-toggle'} style={{ background: addSection === 'fixed' ? '#111520' : 'transparent', border: `1px solid ${addSection === 'fixed' ? '#1e2a3e' : '#1e1e1e'}`, borderRadius: 6, color: addSection === 'fixed' ? '#60a5fa' : '#8b8b8b', cursor: 'pointer', fontSize: 11, padding: '7px 12px', minHeight: 32, transition: 'all 0.15s' }}>
               {addSection === 'fixed' ? t('cancel') : t('add')}
             </button>
@@ -1018,81 +1038,44 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                     <span style={{ fontSize: 11, color: '#8b8b8b' }}>{t('addPurchase')} →</span>
                   </button>
                 ) : (
-                  <div className="theme-card-invoice-preview" style={{ background: '#131313', border: `1px solid ${allCardPaid ? '#10b98122' : '#1a1a1a'}`, borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, opacity: allCardPaid ? 0.55 : 1, transition: 'all 0.15s' }}>
-                    {/* Bolinha de pago — igual às contas */}
+                  <div className={`invoice-row${allCardPaid ? ' is-paid' : ''}`}>
                     <button type="button"
+                      className="invoice-check"
                       role="checkbox"
                       aria-checked={allCardPaid}
                       aria-label={allCardPaid ? t('markAsUnpaid') : t('markAsPaid')}
                       title={allCardPaid ? t('markAsUnpaid') : t('markAsPaid')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (allCardPaid) {
-                          db.unpayCreditCard();
-                        } else {
-                          db.payCreditCard();
-                        }
-                      }}
-                      style={{
-                        width: 44, height: 44, margin: -12, borderRadius: '50%',
-                        border: 'none',
-                        background: 'transparent',
-                        cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        flexShrink: 0, padding: 0,
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (allCardPaid) db.unpayCreditCard();
+                        else db.payCreditCard();
                       }}
                     >
-                      <span style={{
-                        width: 20, height: 20, borderRadius: '50%',
-                        border: `2px solid ${allCardPaid ? '#10b981' : '#2d2d2d'}`,
-                        background: allCardPaid ? '#10b981' : 'transparent',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        transition: 'all 0.15s',
-                      }}>
-                      {allCardPaid && (
-                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-                          <path d="M2 6l3 3 5-5" stroke="#000" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      )}
+                      <span aria-hidden="true">
+                        <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2 6.2l2.6 2.6L10 3.4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                       </span>
                     </button>
-
-                    {/* Color dot */}
-                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', flexShrink: 0, opacity: 0.8 }} />
-
-                    {/* Info */}
-                    <div role="button" tabIndex={0} aria-label={t('myMonthlyInvoice')} onClick={() => setTab('cartao')} onKeyDown={(event) => activateOnKey(event, () => setTab('cartao'))} style={{ flex: 1, cursor: 'pointer', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: allCardPaid ? '#8f8f8f' : '#d4d4d4', textDecoration: allCardPaid ? 'line-through' : 'none' }}>{t('myMonthlyInvoice')}</span>
-                      <div className="theme-card-invoice-details" style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
-                        <span className="theme-card-count" style={{ fontSize: 10, color: '#8b8b8b', background: '#151515', border: '1px solid #1e1e1e', borderRadius: 4, padding: '1px 6px' }}>
-                          {cardCharges.pendingBills.length + importedCardTransactions.length} lançamento{cardCharges.pendingBills.length + importedCardTransactions.length !== 1 ? 's' : ''}
-                        </span>
-                        {linkedFixedBills.length > 0 && (
-                          <>
-                            <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
-                            <span className="theme-chip-card is-linked" style={{ fontSize: 10, color: '#60a5fa', background: '#111520', border: '1px solid #1e2a3e', borderRadius: 4, padding: '1px 6px' }}>
-                              {linkedFixedBills.length} fixa{linkedFixedBills.length !== 1 ? 's' : ''}
-                            </span>
-                          </>
-                        )}
-                        {Math.abs(creditCardTotal - myInvoiceTotal) >= 0.01 && (
-                          <>
-                            <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
-                            <span className="theme-card-count" style={{ fontSize: 10, color: '#8b8b8b', background: '#151515', border: '1px solid #1e1e1e', borderRadius: 4, padding: '1px 6px' }}>
-                              {t('invoice')} {hideValues ? masked : formatCurrency(creditCardTotal)}
-                            </span>
-                          </>
-                        )}
-                        <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
-                        <span className="theme-card-details-link" style={{ fontSize: 10, color: '#8b8b8b' }}>{t('details')} →</span>
-                      </div>
-                    </div>
-
-                    {/* Valor */}
-                    <span className={`theme-card-invoice-amount privacy-mask${allCardPaid ? ' theme-value-green' : ''}`} style={{ fontSize: 14, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : (allCardPaid ? '#10b981' : '#d4d4d4'), flexShrink: 0, letterSpacing: '-0.01em', transition: 'color 0.2s' }}>
-                      {hideValues ? masked : formatCurrency(myInvoiceTotal)}
+                    <button type="button" className="invoice-main" onClick={() => setTab('cartao')} aria-label={`${t('myMonthlyInvoice')}. ${t('details')}`}>
+                      <span className="invoice-title">{t('myMonthlyInvoice')}</span>
+                      <span className="invoice-meta">
+                        <i aria-hidden="true" />
+                        <span>{allCardPaid ? t('paid') : db.selectedMonth.creditCardDueDay ? t('invoiceDueOn', { day: db.selectedMonth.creditCardDueDay }) : t('pending')}</span>
+                      </span>
+                      <span className="invoice-sub">
+                        {cardCharges.pendingBills.length + importedCardTransactions.length} {cardCharges.pendingBills.length + importedCardTransactions.length === 1 ? t('entrySingular') : t('entryPlural')}
+                        {linkedFixedBills.length > 0 && ` · ${linkedFixedBills.length} ${linkedFixedBills.length === 1 ? t('fixedSingular') : t('fixedPlural')}`}
+                      </span>
+                    </button>
+                    <span className="invoice-side">
+                      <span className={`invoice-amount privacy-mask${allCardPaid ? ' theme-value-green' : ''}`} style={hideValues ? { color: 'var(--privacy-mask)' } : undefined}>
+                        {hideValues ? masked : formatCurrency(myInvoiceTotal)}
+                      </span>
+                      {Math.abs(creditCardTotal - myInvoiceTotal) >= 0.01 && (
+                        <span className="invoice-total">{t('invoiceOfTotal', { amount: hideValues ? masked : formatCurrency(creditCardTotal) })}</span>
+                      )}
                     </span>
                     {!allCardPaid && (
-                      <CalendarReminderButton added={Boolean(db.selectedMonth.creditCardCalendarEventId)} loading={calendarWorkingId === `invoice:${db.selectedMonth.id}`} onClick={() => void addInvoiceReminder()} />
+                      <CalendarReminderButton iconOnly added={Boolean(db.selectedMonth.creditCardCalendarEventId)} loading={calendarWorkingId === `invoice:${db.selectedMonth.id}`} onClick={() => void addInvoiceReminder()} />
                     )}
                   </div>
                 )}
@@ -1191,6 +1174,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               </button>
             </>
           )}
+          <button type="button" onClick={togglePrivacy} className="theme-privacy-toggle app-header-privacy" aria-pressed={hideValues} title={hideValues ? t('showValues') : t('hideValues')} aria-label={hideValues ? t('showValues') : t('hideValues')} style={{ background: hideValues ? '#3b82f6' : 'transparent', border: `1px solid ${hideValues ? '#3b82f6' : '#1e1e1e'}`, borderRadius: 7, color: hideValues ? '#fff' : '#8b8b8b', cursor: 'pointer', width: 40, height: 38, display: 'grid', placeItems: 'center', transition: 'background-color 0.2s, border-color 0.2s, color 0.2s' }}>
+            {hideValues ? <IconEyeClosed /> : <IconEyeOpen />}
+          </button>
           <button type="button" onClick={() => setSettingsOpen(true)} title={t('openSettings')} aria-label={t('openSettings')} style={{ background: 'transparent', border: '1px solid #1e1e1e', borderRadius: 7, color: '#666', cursor: 'pointer', width: 40, height: 38, display: 'grid', placeItems: 'center' }}><IconSettings /></button>
         </div>
       </header>
@@ -1235,7 +1221,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         zIndex: 100, paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }} ref={navRef}>
         <LiquidNavIndicator navRef={navRef} activeKey={tab} theme={theme} />
-        <button type="button" onClick={() => { setTab('dashboard'); setEditMode(false); }} className={tab === 'dashboard' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'dashboard' ? '#e0e0e0' : '#555' }}>
+        <button type="button" onClick={() => { setTab('dashboard'); setEditMode(false); setSpendingViewOpen(false); }} className={tab === 'dashboard' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'dashboard' ? '#e0e0e0' : '#555' }}>
           <IconDashboard /><span style={{ fontSize: 9, fontWeight: tab === 'dashboard' ? 600 : 400, color: tab === 'dashboard' ? '#c0c0c0' : '#8b8b8b', letterSpacing: '0.02em', textTransform: 'uppercase' }}>{t('dashboard')}</span>
         </button>
         <button type="button" onClick={() => { setTab('cartao'); setEditMode(false); }} className={tab === 'cartao' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'cartao' ? '#e0e0e0' : '#555' }}>
@@ -1486,8 +1472,24 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
           <button type="button" onClick={db.addNextMonth} aria-label={t('addMonth')} style={{ background: 'transparent', border: '1px dashed #1e1e1e', borderRadius: 6, color: '#8b8b8b', cursor: 'pointer', padding: '5px 10px', minHeight: 44, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }} title={t('addMonth')}>+</button>
         </div>}
 
+        {/* ──── GASTOS DO MÊS ──── */}
+        {tab === 'dashboard' && spendingViewOpen && (
+          <SpendingMonthView
+            month={db.selectedMonth}
+            months={db.months}
+            hideValues={hideValues}
+            onTogglePrivacy={togglePrivacy}
+            onBack={() => { setSpendingViewOpen(false); scrollToWhenReady('month-overview'); }}
+            onOpenFixed={() => {
+              setSpendingViewOpen(false);
+              setSections((prev) => { const next = { ...prev, fixed: true }; saveSections(next); return next; });
+              scrollToWhenReady('fixed-bills');
+            }}
+          />
+        )}
+
         {/* ──── DASHBOARD ──── */}
-        {tab === 'dashboard' && (
+        {tab === 'dashboard' && !spendingViewOpen && (
           <>
             {/* Edit mode banner */}
             {editMode && (
@@ -1509,11 +1511,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               allObligationsPaid={allObligationsPaid}
               celebrationKey={paymentCelebrationKey}
               hideValues={hideValues}
-            />
-
-            {/* Summary cards 2×2 com olhinho no centro */}
-            <div style={{ position: 'relative' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+              pendingCents={amountToCents(pendingAmount)}
+              details={(
+                <div className="monthly-limit-stats">
                 <div role="button" tabIndex={0} aria-label={`${t('monthlyIncome')} · ${t('tapToEdit')}`} onClick={() => setIncomeModalOpen(true)} onKeyDown={(event) => activateOnKey(event, () => setIncomeModalOpen(true))} style={{ cursor: 'pointer' }}>
                   <SummaryCard title={t('monthlyIncome')} value={formatCurrency(db.selectedMonth.income)} accent="green" subtitle={t('tapToEdit')} valueColor="#10b981" hidden={hideValues} />
                 </div>
@@ -1530,36 +1530,23 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                 />
                 <SummaryCard title={t('totalPaid')} value={formatCurrency(db.totalPaid)} accent="green" subtitle={`${paidCount} ${t('of')} ${totalCount}`} valueColor="#10b981" hidden={hideValues} />
                 <SummaryCard title={db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} value={formatCurrency(Math.abs(db.remaining))} accent={db.remaining >= 0 ? 'yellow' : 'red'} subtitle={t('incomeLessBills')} valueColor={db.remaining >= 0 ? '#f59e0b' : '#ef4444'} hidden={hideValues} />
-              </div>
+                </div>
+              )}
+            />
 
-              {/* Olhinho flutuante no centro exato dos 4 cards */}
-              <button type="button"
-                onClick={togglePrivacy}
-                  className="theme-privacy-toggle"
-                  aria-label={hideValues ? t('showValues') : t('hideValues')}
-                style={{
-                  position: 'absolute',
-                  top: '50%',
-                  left: '50%',
-                  transform: 'translate(-50%, -50%)',
-                  width: 40,
-                  height: 40,
-                  borderRadius: '50%',
-                  background: hideValues ? '#3b82f6' : '#1a1a1a',
-                  border: `2px solid ${hideValues ? '#3b82f6' : '#2a2a2a'}`,
-                  color: hideValues ? '#fff' : '#8b8b8b',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transition: 'all 0.2s',
-                  zIndex: 10,
-                  boxShadow: '0 2px 12px rgba(0,0,0,0.5)',
-                }}
-              >
-                {hideValues ? <IconEyeClosed /> : <IconEyeOpen />}
-              </button>
-            </div>
+            <MonthOverviewCards
+              month={db.selectedMonth}
+              months={db.months}
+              hideValues={hideValues}
+              invoiceCents={amountToCents(myInvoiceTotal)}
+              invoiceDueDay={db.selectedMonth.creditCardDueDay}
+              invoicePaid={allCardPaid}
+              hasCardItems={hasCardItems}
+              onOpenCard={() => { setTab('cartao'); setEditMode(false); }}
+              onOpenInstallments={() => { setTab('cartao'); setEditMode(false); scrollToWhenReady('installments-overview'); }}
+              onOpenSpending={() => { setEditMode(false); setSpendingViewOpen(true); }}
+            />
+
 
             {/* Sections in custom order — draggable in edit mode */}
             {layoutOrder.map((id) => {
@@ -1673,6 +1660,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             hideValues={hideValues}
           />
         )}
+        {tab === 'cartao' && <InstallmentsOverview key={`installments:${db.selectedMonthId}`} month={db.selectedMonth} hideValues={hideValues} />}
         {tab === 'transactions' && (
           <TransactionsView month={db.selectedMonth} onAdd={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }} />
         )}

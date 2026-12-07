@@ -39,6 +39,10 @@ const copy = {
     noDate: 'Data não informada',
     count: 'lançamento(s)',
     date: (value: string) => new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)),
+    today: 'Hoje',
+    yesterday: 'Ontem',
+    dayHeading: (value: string) => { const text = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)).replace('.', ''); return text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice(1); },
+    dayTotal: 'Total do dia',
   },
   en: {
     title: 'Transactions',
@@ -66,6 +70,10 @@ const copy = {
     noDate: 'Date not provided',
     count: 'transaction(s)',
     date: (value: string) => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)),
+    today: 'Today',
+    yesterday: 'Yesterday',
+    dayHeading: (value: string) => new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)),
+    dayTotal: 'Day total',
   },
 } as const;
 
@@ -82,6 +90,14 @@ export function TransactionsView({ month, onAdd }: Props) {
     .filter((entry) => matchesOwnerFilter(entry, owner))
     .filter((entry) => !normalizedQuery || normalizeEntry(entry, categoryLabel).includes(normalizedQuery))
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.id.localeCompare(a.id));
+  // Agrupa por dia (mais recente primeiro); lançamentos sem data ficam no fim, num grupo próprio.
+  const groups = groupByDay(filtered);
+  const [{ todayKey, yesterdayKey }] = useState(() => {
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    return { todayKey: localDateKey(today), yesterdayKey: localDateKey(yesterday) };
+  });
+  const dayLabel = (date?: string) => !date ? text.noDate : date === todayKey ? text.today : date === yesterdayKey ? text.yesterday : text.dayHeading(date);
 
   return (
     <section className="transactions-view" aria-labelledby="transactions-title">
@@ -137,34 +153,46 @@ export function TransactionsView({ month, onAdd }: Props) {
           {entries.length === 0 && !query && source === 'all' && <button type="button" onClick={onAdd}>{text.add}</button>}
         </div>
       ) : (
-        <ul className="transactions-list">
-          {filtered.map((entry) => (
-            <li className="transactions-row" key={entry.id}>
-              <span className="transactions-category-mark" aria-hidden="true">{categoryLabel(entry.category ?? 'outros').slice(0, 1)}</span>
-              <span className="transactions-row-main">
-                <strong>{entry.merchant}</strong>
-                <small>
-                  {categoryLabel(entry.category ?? 'outros')}
-                  {' · '}{entry.source === 'card' ? text.card : text.account}
-                  {' · '}{entry.date ? text.date(entry.date) : text.noDate}
-                  {entry.isInstallment && ` · ${text.installment}`}
-                  {entry.owner === 'THIRD_PARTY' && ` · ${text.thirdPartyBy(entry.thirdPartyName)}`}
-                  {entry.owner === 'UNCLASSIFIED' && ` · ${text.unclassifiedLabel}`}
-                  {entry.isRefund && ` · ${text.refundLabel}`}
-                </small>
-                {entry.owner === 'SHARED' && (
-                  <small>
-                    {text.myPart}: {formatSignedMoney(entry.cents, formatMoney)}
-                    {' · '}{text.thirdPartyPart}: {formatSignedMoney(entry.thirdPartyCents ?? 0, formatMoney)}
-                  </small>
-                )}
-              </span>
-              <span className={`transactions-amount${displayCents(entry, owner) < 0 ? ' is-refund' : ''}`}>
-                {formatSignedMoney(displayCents(entry, owner), formatMoney)}
-              </span>
-            </li>
+        <div className="transactions-groups">
+          {groups.map((group) => (
+            <section key={group.date ?? 'sem-data'} className="transactions-day" aria-label={dayLabel(group.date)}>
+              <header className="transactions-day-heading">
+                <span>{dayLabel(group.date)}</span>
+                <span className="transactions-day-total" aria-label={`${text.dayTotal}: ${formatSignedMoney(group.entries.reduce((sum, entry) => sum + displayCents(entry, owner), 0), formatMoney)}`}>
+                  {formatSignedMoney(group.entries.reduce((sum, entry) => sum + displayCents(entry, owner), 0), formatMoney)}
+                </span>
+              </header>
+              <ul className="transactions-list">
+                {group.entries.map((entry, index) => (
+                <li className="transactions-row" key={entry.id} style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}>
+                  <span className="transactions-category-mark" aria-hidden="true">{categoryLabel(entry.category ?? 'outros').slice(0, 1)}</span>
+                  <span className="transactions-row-main">
+                    <strong>{entry.merchant}</strong>
+                    <small>
+                      {categoryLabel(entry.category ?? 'outros')}
+                      {' · '}{entry.source === 'card' ? text.card : text.account}
+                      {' · '}{entry.date ? text.date(entry.date) : text.noDate}
+                      {entry.isInstallment && ` · ${text.installment}`}
+                      {entry.owner === 'THIRD_PARTY' && ` · ${text.thirdPartyBy(entry.thirdPartyName)}`}
+                      {entry.owner === 'UNCLASSIFIED' && ` · ${text.unclassifiedLabel}`}
+                      {entry.isRefund && ` · ${text.refundLabel}`}
+                    </small>
+                    {entry.owner === 'SHARED' && (
+                      <small>
+                        {text.myPart}: {formatSignedMoney(entry.cents, formatMoney)}
+                        {' · '}{text.thirdPartyPart}: {formatSignedMoney(entry.thirdPartyCents ?? 0, formatMoney)}
+                      </small>
+                    )}
+                  </span>
+                  <span className={`transactions-amount${displayCents(entry, owner) < 0 ? ' is-refund' : ''}`}>
+                    {formatSignedMoney(displayCents(entry, owner), formatMoney)}
+                  </span>
+                </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
       {filtered.length > 0 && <p className="transactions-summary">{filtered.length} {text.count}</p>}
     </section>
@@ -203,4 +231,21 @@ function normalizeEntry(entry: SpendingEntry, categoryLabel: (category: NonNulla
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase();
+}
+
+function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function groupByDay(entries: SpendingEntry[]): Array<{ date?: string; entries: SpendingEntry[] }> {
+  const groups: Array<{ date?: string; entries: SpendingEntry[] }> = [];
+  const undated: SpendingEntry[] = [];
+  entries.forEach((entry) => {
+    if (!entry.date) { undated.push(entry); return; }
+    const last = groups[groups.length - 1];
+    if (last && last.date === entry.date) last.entries.push(entry);
+    else groups.push({ date: entry.date, entries: [entry] });
+  });
+  if (undated.length > 0) groups.push({ entries: undated });
+  return groups;
 }

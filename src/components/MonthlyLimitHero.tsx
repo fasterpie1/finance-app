@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { safeSetItem } from '../services/safeStorage';
 import { centsToAmount } from '../services/cardTransactions';
 import { getMonthlyBudgetSummary, getSavingsGoalProgress } from '../services/monthlyBudget';
 import { usePreferences } from '../i18n';
@@ -13,6 +14,22 @@ interface Props {
   allObligationsPaid: boolean;
   celebrationKey: number;
   hideValues?: boolean;
+  /** Valor das contas ainda a pagar: aparece no resumo quando os detalhes estão fechados. */
+  pendingCents?: number;
+  /** Números que formam o "Pode gastar" (entrada, contas, pago, sobra). Ficam recolhíveis dentro do card. */
+  details?: ReactNode;
+}
+
+const DETAILS_KEY = 'financa_hero_details_open_v1';
+
+/** Abre sozinho no primeiro uso, para a pessoa descobrir os números; depois lembra a escolha. */
+function loadDetailsOpen() {
+  try {
+    const saved = localStorage.getItem(DETAILS_KEY);
+    return saved === null ? true : saved === '1';
+  } catch {
+    return true;
+  }
 }
 
 const colors = {
@@ -42,6 +59,12 @@ const copy = {
     shortfall: 'A meta supera a sobra prevista em',
     noGoalMessage: 'Sem meta definida: “Pode gastar” é a sobra prevista. Defina uma meta para reservar esse valor antes de calcular o disponível.',
     privacy: 'Valor oculto',
+    toPay: 'a pagar',
+    paidShort: 'pagas',
+    nothingPending: 'nada pendente',
+    showDetails: 'De onde vem',
+    hideDetails: 'Fechar',
+    detailsLabel: 'Entrada, contas, total pago e sobra prevista',
   },
   en: {
     title: 'Available to spend',
@@ -63,6 +86,12 @@ const copy = {
     shortfall: 'The savings goal exceeds the predicted remainder by',
     noGoalMessage: 'No savings goal set: “Available to spend” equals your predicted remainder. Set a goal to reserve that amount before calculating what is available.',
     privacy: 'Amount hidden',
+    toPay: 'to pay',
+    paidShort: 'paid',
+    nothingPending: 'nothing pending',
+    showDetails: 'Breakdown',
+    hideDetails: 'Close',
+    detailsLabel: 'Income, bills, total paid and predicted remainder',
   },
 } as const;
 
@@ -75,12 +104,16 @@ export function MonthlyLimitHero({
   allObligationsPaid,
   celebrationKey,
   hideValues = false,
+  pendingCents = 0,
+  details,
 }: Props) {
   const { formatMoney, locale } = usePreferences();
   const text = copy[locale];
   const id = useId();
   const summary = getMonthlyBudgetSummary(predictedRemainderCents, savingsGoalCents);
   const progress = getSavingsGoalProgress(predictedRemainderCents, savingsGoalCents);
+  const [detailsOpen, setDetailsOpen] = useState(loadDetailsOpen);
+  const toggleDetails = () => setDetailsOpen((open) => { safeSetItem(DETAILS_KEY, open ? '0' : '1'); return !open; });
   const previousCelebrationKey = useRef(celebrationKey);
   const [celebrating, setCelebrating] = useState(false);
   useEffect(() => {
@@ -140,7 +173,7 @@ export function MonthlyLimitHero({
         </div>
         <div className="monthly-limit-values">
           <div className="monthly-limit-amount privacy-mask" aria-label={hideValues ? text.privacy : undefined} style={{ color: hideValues ? 'var(--privacy-mask)' : state.text }}>
-            {hideValues ? maskedMoney : <RollingNumber value={formatMoney(centsToAmount(summary.availableCents))} />}
+            {hideValues ? maskedMoney : <RollingNumber rollOnMount value={formatMoney(centsToAmount(summary.availableCents))} />}
           </div>
           <div className="monthly-limit-context">
             {text.predicted}: {hideValues ? maskedMoney : formatMoney(centsToAmount(summary.predictedRemainderCents))}
@@ -152,27 +185,70 @@ export function MonthlyLimitHero({
           </div>
         </div>
       </div>
-      {message && <p className="monthly-limit-message" role="status">{message}</p>}
-      <div className="monthly-limit-payment">
-        <div className="monthly-limit-payment-heading">
-          <span>{paymentStatus}</span>
-          <span className={paymentPercentage === 100 ? 'is-complete' : undefined}>{paymentPercentage}%</span>
-        </div>
-        <div
-          className="monthly-limit-payment-track"
-          role="progressbar"
-          aria-label={text.paidLabel}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={paymentPercentage}
-        >
-          <div
-            className={`monthly-limit-payment-fill${paymentPercentage === 100 ? ' is-complete' : ''}`}
-            style={{ width: `${paymentPercentage}%` }}
-          />
-        </div>
-        <p className="monthly-limit-color-hint">{text.monthButtonGreen}</p>
-      </div>
+      {details ? (
+        <>
+          <button type="button" className="monthly-limit-details-toggle" aria-expanded={detailsOpen} aria-controls={`${id}-details`} onClick={toggleDetails}>
+            <span className={`monthly-limit-details-dot${pendingCents > 0 ? ' is-pending' : ''}`} aria-hidden="true" />
+            <span className="monthly-limit-details-summary">
+              {`${paidBillCount}/${totalBillCount} ${text.paidShort}`}
+              {' · '}
+              {pendingCents > 0 ? `${hideValues ? maskedMoney : formatMoney(centsToAmount(pendingCents))} ${text.toPay}` : text.nothingPending}
+            </span>
+            <span className="monthly-limit-details-label">{detailsOpen ? text.hideDetails : text.showDetails}</span>
+            <svg className="monthly-limit-details-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+          <div id={`${id}-details`} className={`monthly-limit-details${detailsOpen ? ' is-open' : ''}`} role="region" aria-label={text.detailsLabel} aria-hidden={!detailsOpen} inert={!detailsOpen}>
+            <div className="monthly-limit-details-inner">
+              {details}
+            {message && <p className="monthly-limit-message" role="status">{message}</p>}
+            <div className="monthly-limit-payment">
+              <div className="monthly-limit-payment-heading">
+                <span>{paymentStatus}</span>
+                <span className={paymentPercentage === 100 ? 'is-complete' : undefined}>{paymentPercentage}%</span>
+              </div>
+              <div
+                className="monthly-limit-payment-track"
+                role="progressbar"
+                aria-label={text.paidLabel}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={paymentPercentage}
+              >
+                <div
+                  className={`monthly-limit-payment-fill${paymentPercentage === 100 ? ' is-complete' : ''}`}
+                  style={{ width: `${paymentPercentage}%` }}
+                />
+              </div>
+              <p className="monthly-limit-color-hint">{text.monthButtonGreen}</p>
+            </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {message && <p className="monthly-limit-message" role="status">{message}</p>}
+          <div className="monthly-limit-payment">
+            <div className="monthly-limit-payment-heading">
+              <span>{paymentStatus}</span>
+              <span className={paymentPercentage === 100 ? 'is-complete' : undefined}>{paymentPercentage}%</span>
+            </div>
+            <div
+              className="monthly-limit-payment-track"
+              role="progressbar"
+              aria-label={text.paidLabel}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={paymentPercentage}
+            >
+              <div
+                className={`monthly-limit-payment-fill${paymentPercentage === 100 ? ' is-complete' : ''}`}
+                style={{ width: `${paymentPercentage}%` }}
+              />
+            </div>
+            <p className="monthly-limit-color-hint">{text.monthButtonGreen}</p>
+          </div>
+        </>
+      )}
     </section>
   );
 }

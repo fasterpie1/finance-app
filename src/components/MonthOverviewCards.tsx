@@ -1,0 +1,152 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import type { BudgetMonth } from '../types';
+import { centsToAmount } from '../services/cardTransactions';
+import { changeDifferenceCents, isLargeChange, loadSpendingScope } from '../services/spendingPeriod';
+import { getInstallmentPlans, getInstallmentProjection, getSpendingComparison, getSubscriptionSummary } from '../services/monthOverview';
+import { usePreferences } from '../i18n';
+import { RollingNumber } from './RollingNumber';
+
+interface Props {
+  month: BudgetMonth;
+  months: BudgetMonth[];
+  hideValues: boolean;
+  invoiceCents: number;
+  invoiceDueDay?: number;
+  invoicePaid: boolean;
+  hasCardItems: boolean;
+  onOpenCard: () => void;
+  onOpenInstallments: () => void;
+  onOpenSpending: () => void;
+}
+
+const copy = {
+  'pt-BR': {
+    title: 'Resumo do mês',
+    hint: 'toque para ver detalhes',
+    invoice: 'Fatura do cartão',
+    invoicePaid: 'Fatura paga',
+    noInvoice: 'Sem compras no cartão',
+    due: (day: number) => `Vence dia ${day}`,
+    installments: 'Parcelamentos',
+    installmentsCount: (n: number) => n === 1 ? '1 em andamento' : `${n} em andamento`,
+    noInstallments: 'Nenhuma compra parcelada',
+    thisMonth: 'neste mês',
+    subscriptions: 'Assinaturas',
+    subscriptionsCount: (n: number) => n === 1 ? '1 neste mês' : `${n} neste mês`,
+    noSubscriptions: 'Nenhuma lançada',
+    spending: 'Gastos do mês',
+    spendingDaily: 'Gastos do dia a dia',
+    vs: (name: string, partial: boolean) => partial ? `vs ${name.slice(0, 3).toLocaleLowerCase('pt-BR')}. até hoje` : `vs ${name.toLocaleLowerCase('pt-BR')}`,
+    noPrevious: 'Sem mês anterior para comparar',
+  },
+  en: {
+    title: 'Month overview',
+    hint: 'tap for details',
+    invoice: 'Card statement',
+    invoicePaid: 'Statement paid',
+    noInvoice: 'No card purchases',
+    due: (day: number) => `Due on the ${day}`,
+    installments: 'Installments',
+    installmentsCount: (n: number) => n === 1 ? '1 in progress' : `${n} in progress`,
+    noInstallments: 'No installment purchases',
+    thisMonth: 'this month',
+    subscriptions: 'Subscriptions',
+    subscriptionsCount: (n: number) => n === 1 ? '1 this month' : `${n} this month`,
+    noSubscriptions: 'None recorded',
+    spending: 'Spending this month',
+    spendingDaily: 'Day-to-day spending',
+    vs: (name: string, partial: boolean) => partial ? `vs ${name.slice(0, 3)} so far` : `vs ${name}`,
+    noPrevious: 'No previous month to compare',
+  },
+} as const;
+
+function Tile({ label, onClick, aside, children, ariaLabel }: { label: string; onClick: () => void; aside?: ReactNode; children: ReactNode; ariaLabel: string }) {
+  return (
+    <button type="button" className="month-overview-tile" onClick={onClick} aria-label={ariaLabel}>
+      <span className="month-overview-tile-head">
+        <span className="month-overview-label">{label}</span>
+        {aside}
+      </span>
+      {children}
+    </button>
+  );
+}
+
+/** Linha pequena: mês atual cheio e o anterior tracejado, ambos na mesma escala. */
+function Sparkline({ current, previous }: { current: number[]; previous: number[] }) {
+  const length = Math.max(current.length, previous.length, 2);
+  const max = Math.max(1, ...current, ...previous);
+  const toPath = (values: number[], total: number) => values.map((value, index) => `${index ? 'L' : 'M'}${(2 + index * (136 / (total - 1))).toFixed(1)} ${(24 - (value / max) * 20).toFixed(1)}`).join(' ');
+  const total = Math.max(length, previous.length);
+  return (
+    <svg className="month-overview-spark" viewBox="0 0 140 26" preserveAspectRatio="none" aria-hidden="true">
+      {previous.length > 1 && <path d={toPath(previous, total)} fill="none" stroke="currentColor" strokeOpacity="0.28" strokeWidth="1.5" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+      {current.length > 1 && <path className="month-overview-spark-line" d={toPath(current, total)} pathLength={1} fill="none" stroke="#34d399" strokeWidth="2" strokeLinecap="round" vectorEffect="non-scaling-stroke" />}
+    </svg>
+  );
+}
+
+/**
+ * Quatro atalhos abaixo do "Pode gastar" com o que está fora das contas fixas: fatura, parcelas,
+ * assinaturas e o ritmo de gastos. Cada um leva para onde o detalhe já existe.
+ */
+export function MonthOverviewCards({ month, months, hideValues, invoiceCents, invoiceDueDay, invoicePaid, hasCardItems, onOpenCard, onOpenInstallments, onOpenSpending }: Props) {
+  const { locale, formatMoney } = usePreferences();
+  const text = copy[locale];
+  const money = (cents: number) => formatMoney(centsToAmount(cents));
+  const value = (cents: number) => hideValues ? <span className="privacy-mask" style={{ color: 'var(--privacy-mask)' }}>••••</span> : <RollingNumber rollOnMount value={money(cents)} duration={800} />;
+
+  const plans = useMemo(() => getInstallmentPlans(month), [month]);
+  const projection = useMemo(() => getInstallmentProjection(plans, 6), [plans]);
+  const subscriptions = useMemo(() => getSubscriptionSummary(month), [month]);
+  const [scope] = useState(loadSpendingScope);
+  const comparison = useMemo(() => getSpendingComparison(month, months, new Date(), scope), [month, months, scope]);
+  const maxProjection = Math.max(1, ...projection);
+
+  const change = comparison.changePercent;
+  const changeText = change === undefined || !comparison.previousName
+    ? text.noPrevious
+    : `${change <= 0 ? '↓' : '↑'} ${isLargeChange(change, comparison.previousCents)
+      ? (hideValues ? '••••' : money(Math.abs(changeDifferenceCents(change, comparison.previousCents ?? 0))))
+      : `${Math.abs(change).toLocaleString(locale === 'en' ? 'en-US' : 'pt-BR', { maximumFractionDigits: 1 })}%`} ${text.vs(comparison.previousName, comparison.partial)}`;
+  const invoiceSub = !hasCardItems ? text.noInvoice : invoicePaid ? text.invoicePaid : invoiceDueDay ? text.due(invoiceDueDay) : '';
+
+  return (
+    <section id="month-overview" className="month-overview" aria-label={text.title}>
+      <div className="month-overview-heading">
+        <span>{text.title}</span>
+        <small>{text.hint}</small>
+      </div>
+      <div className="month-overview-grid">
+        <Tile label={text.invoice} onClick={onOpenCard} ariaLabel={`${text.invoice}: ${hideValues ? '••••' : money(invoiceCents)}. ${invoiceSub}`}
+          aside={<span className={`month-overview-dot${!hasCardItems ? '' : invoicePaid ? ' is-ok' : ' is-pending'}`} aria-hidden="true" />}>
+          <span className="month-overview-value">{value(invoiceCents)}</span>
+          <span className="month-overview-sub">{invoiceSub}</span>
+        </Tile>
+
+        <Tile label={text.installments} onClick={onOpenInstallments} ariaLabel={`${text.installments}: ${plans.length ? text.installmentsCount(plans.length) : text.noInstallments}`}
+          aside={plans.length > 0 ? (
+            <span className="month-overview-bars" aria-hidden="true">
+              {projection.map((cents, index) => (
+                <span key={index} className={index === 0 ? 'is-current' : undefined} style={{ height: `${Math.max(3, Math.round((cents / maxProjection) * 22))}px`, animationDelay: `${index * 60}ms` }} />
+              ))}
+            </span>
+          ) : undefined}>
+          <span className="month-overview-value">{plans.length ? text.installmentsCount(plans.length) : '—'}</span>
+          <span className="month-overview-sub">{plans.length ? `${hideValues ? '••••' : money(projection[0])} ${text.thisMonth}` : text.noInstallments}</span>
+        </Tile>
+
+        <Tile label={text.subscriptions} onClick={onOpenSpending} ariaLabel={`${text.subscriptions}: ${hideValues ? '••••' : money(subscriptions.cents)}`}>
+          <span className="month-overview-value">{value(subscriptions.cents)}</span>
+          <span className="month-overview-sub">{subscriptions.count ? text.subscriptionsCount(subscriptions.count) : text.noSubscriptions}</span>
+        </Tile>
+
+        <Tile label={scope === 'daily' ? text.spendingDaily : text.spending} onClick={onOpenSpending} ariaLabel={`${scope === 'daily' ? text.spendingDaily : text.spending}: ${hideValues ? '••••' : money(comparison.cents)}. ${changeText}`}>
+          <span className="month-overview-value">{value(comparison.cents)}</span>
+          <span className={`month-overview-sub${change === undefined ? '' : change <= 0 ? ' is-good' : ' is-bad'}`}>{changeText}</span>
+          <Sparkline current={comparison.cumulative} previous={comparison.previousCumulative} />
+        </Tile>
+      </div>
+    </section>
+  );
+}
