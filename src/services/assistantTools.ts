@@ -51,7 +51,9 @@ function resolveMonth(universe: AssistantUniverse, value: unknown): BudgetMonth 
 /** Lista de meses ("meses") ou os últimos N antes/até um mês ("ultimos", "ate", "excluir_atual"). */
 function resolveMonths(universe: AssistantUniverse, args: ToolArgs, today: Date): BudgetMonth[] {
   if (Array.isArray(args.meses) && args.meses.length > 0) {
-    const picked = args.meses.map((ref) => resolveMonth(universe, ref)).filter((month): month is BudgetMonth => Boolean(month));
+    const picked = args.meses.map((ref) => resolveMonth(universe, ref)).filter((month): month is BudgetMonth => Boolean(month))
+      // "Meses fechados" vale também para a lista explícita: o mês em andamento fica de fora.
+      .filter((month) => args.excluir_atual !== true || getMonthStatus(month, today) !== 'current');
     return [...new Set(picked)].sort((a, b) => universe.months.indexOf(a) - universe.months.indexOf(b)).slice(-MAX_MONTHS);
   }
   const count = Math.max(1, Math.min(MAX_MONTHS, Number(args.ultimos) || 3));
@@ -80,14 +82,15 @@ function matchesSearch(name: string, search: string, words: string[]): boolean {
 }
 
 function filterEntries(entries: SpendingEntry[], universe: AssistantUniverse, args: ToolArgs): SpendingEntry[] {
-  const category = typeof args.categoria === 'string' ? normalize(args.categoria) : '';
+  const categories = (Array.isArray(args.categorias) ? args.categorias : typeof args.categoria === 'string' ? [args.categoria] : [])
+    .filter((value): value is string => typeof value === 'string').map(normalize);
   const search = typeof args.busca === 'string' ? normalize(args.busca) : '';
   // "Apple TV" precisa achar "APPLE.COM/BILL": basta uma palavra forte do nome.
   const words = search.split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !GENERIC_WORDS.has(word));
   const owner = typeof args.dono === 'string' ? normalize(args.dono) : '';
   return entries.filter((entry) => {
     if (entry.isRefund) return false;
-    if (category && normalize(entry.category ? universe.categoryLabel(entry.category) : 'sem categoria') !== category) return false;
+    if (categories.length && !categories.includes(normalize(entry.category ? universe.categoryLabel(entry.category) : 'sem categoria'))) return false;
     if (search && !matchesSearch(entry.merchant, search, words)) return false;
     if (owner === 'meu' && entry.owner && entry.owner !== 'ME') return false;
     if (owner === 'compartilhado' && entry.owner !== 'SHARED') return false;
@@ -128,11 +131,11 @@ function monthSummary(universe: AssistantUniverse, month: BudgetMonth, today: Da
   };
 }
 
-function categoryTable(universe: AssistantUniverse, months: BudgetMonth[], src: ToolSource, filter?: string) {
+function categoryTable(universe: AssistantUniverse, months: BudgetMonth[], src: ToolSource, filter: ToolArgs = {}) {
   const byCategory = new Map<string, number[]>();
   const grossByCategory = new Map<string, number[]>();
   months.forEach((month, index) => {
-    for (const entry of filterEntries(getSpendingEntries(month, chartSource(src), true), universe, filter ? { categoria: filter } : {})) {
+    for (const entry of filterEntries(getSpendingEntries(month, chartSource(src), true), universe, filter)) {
       const label = entry.category ? universe.categoryLabel(entry.category) : 'Sem categoria';
       if (!byCategory.has(label)) { byCategory.set(label, months.map(() => 0)); grossByCategory.set(label, months.map(() => 0)); }
       byCategory.get(label)![index] += entry.cents;
@@ -158,6 +161,10 @@ function categoryTable(universe: AssistantUniverse, months: BudgetMonth[], src: 
         if (months.length === 2) row.diferenca = step(0, 1);
         else row.variacoes = months.slice(1).map((month, index) => `${monthLabel(months[index])} → ${monthLabel(month)}: ${step(index, index + 1)}`);
         const order = values.map((_, index) => index).sort((a, b) => values[b] - values[a]);
+        const parts = months.slice(1).map((month, index) => `${monthLabel(months[index]).split(' ')[0]}→${monthLabel(month).split(' ')[0]} ${step(index, index + 1)}`);
+        row.resumo = values[order[0]] === values[order[order.length - 1]]
+          ? `${label}: igual em todos os meses (${money(universe, values[0])})`
+          : `${label}: maior em ${monthLabel(months[order[0]])} (${money(universe, values[order[0]])}), menor em ${monthLabel(months[order[order.length - 1]])} (${money(universe, values[order[order.length - 1]])}); ${parts.join('; ')}`;
         if (values[order[0]] === values[order[order.length - 1]]) row.maior_mes = 'igual em todos os meses';
         else {
           row.maior_mes = `${monthLabel(months[order[0]])} (${money(universe, values[order[0]])})`;
@@ -189,14 +196,14 @@ export const ASSISTANT_TOOLS: Record<string, Tool> = {
   },
   gastos_por_categoria: {
     description: 'Gasto por categoria (minha parte) em um ou vários meses, com totais; com 2 meses traz diferença e variação. Use para "onde mais gastei", comparações e evolução.',
-    args: '{"meses"?: ["Outubro 2026","Novembro 2026"], "ultimos"?: 3, "ate"?: "mês", "excluir_atual"?: true, "fonte"?: "tudo"|"cartao"|"conta", "categoria"?: "Lazer"}',
+    args: '{"meses"?: ["Outubro 2026","Novembro 2026"], "ultimos"?: 3, "ate"?: "mês", "excluir_atual"?: true, "fonte"?: "tudo"|"cartao"|"conta", "categorias"?: ["Lazer","Alimentação"]}',
     run: (universe, args, today) => {
       const months = resolveMonths(universe, args, today);
       const src = source(args.fonte);
       return {
         meses: months.map((month) => `${monthLabel(month)} (${statusLabel(month, today)})`),
         fonte: src,
-        ...categoryTable(universe, months, src, typeof args.categoria === 'string' ? args.categoria : undefined),
+        ...categoryTable(universe, months, src, { categoria: args.categoria, categorias: args.categorias }),
       };
     },
   },
@@ -351,7 +358,7 @@ export function buildPlannerSystem(universe: AssistantUniverse, today = new Date
     `Categorias: ${universe.categoryNames.join(', ')}.`,
     'Consultas disponíveis:',
     buildToolCatalog(),
-    'Regras: escolha de 1 a 3 consultas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao". "Meses fechados" ou "sem contar este mês" = excluir_atual true. Comparar várias categorias = uma consulta gastos_por_categoria sem filtro de categoria.',
+    'Regras: escolha de 1 a 3 consultas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao". "Meses fechados" ou "sem contar este mês" = excluir_atual true. Comparar categorias = UMA consulta gastos_por_categoria com "categorias": [...].',
     'Se for só cumprimento, agradecimento ou dúvida sobre como usar o app, não use consultas: responda curto em "resposta".',
     'Você não tem funções para chamar: apenas escreva o plano. Retorne só JSON: {"consultas":[{"nome":"...","args":{...}}]} ou {"consultas":[],"resposta":"..."}.',
   ].join('\n');
@@ -412,7 +419,7 @@ export function buildAnswerSystem(): string {
     '{"tipo":"barras","titulo":"...","itens":[{"rotulo":"Lazer","valor":1030.17,"texto":"R$ 1.030,17"}]} (ranking de até 8; valor numérico igual ao texto)',
     '{"tipo":"lista","itens":["..."]}',
     '{"tipo":"aviso","texto":"limitação ou observação curta"}',
-    'Sempre comece com um bloco texto que responde direto e diz o período (ex.: "Em novembro, ..."). Para dizer qual mês foi maior/menor ou quanto variou, copie maior_mes, menor_mes, diferenca e variacoes; nunca compare valores por conta própria. Depois, se ajudar: destaques só para 1 a 4 números-chave da pergunta; tabela para qualquer lista de itens (compras, contas, estabelecimentos, meses) com as colunas que os dados trazem; barras para ranking de categorias. Nunca use destaques para listar itens.',
+    'Sempre comece com um bloco texto que responde direto e diz o período (ex.: "Em novembro, ..."). Para dizer qual mês foi maior/menor ou quanto variou, use o campo resumo de cada linha (ou maior_mes, menor_mes, diferenca, variacoes); nunca compare valores por conta própria. Em comparações, o texto inicial traz o resumo de cada categoria. Depois, se ajudar: destaques só para 1 a 4 números-chave da pergunta; tabela para qualquer lista de itens (compras, contas, estabelecimentos, meses) com as colunas que os dados trazem; barras para ranking de categorias. Nunca use destaques para listar itens.',
     'Tom "bom" só para notícia boa (meta batida, gasto que caiu); "ruim" para alerta; gasto comum é "neutro". Nota de destaque só com informação que está nos resultados. Pergunta simples = 1 ou 2 blocos. Sem markdown de tabela dentro de texto.',
     'Sugestões: perguntas curtas que o USUÁRIO faria a seguir, na voz dele (ex.: "E em outubro?", "Quais compras de lazer?"), nunca perguntas suas para ele.',
   ].join('\n');

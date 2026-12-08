@@ -171,3 +171,13 @@ describe('comparações prontas e busca por palavra', () => {
     expect(answer?.suggestions).toEqual(['E em outubro?']);
   });
 });
+
+describe('meses fechados e várias categorias', () => {
+  it('lista explícita com o mês em andamento: fica de fora quando pedem meses fechados', () => {
+    const [result] = runAssistantTools([{ name: 'gastos_por_categoria', args: { meses: ['Outubro 2026', 'Novembro 2026', 'Dezembro 2026'], excluir_atual: true, categorias: ['Lazer', 'Assinatura'] } }], universe, today);
+    const data = result.data as { meses: string[]; rows: Array<{ categoria: string; resumo: string }> };
+    expect(data.meses).toEqual(['Outubro 2026 (fechado)', 'Novembro 2026 (fechado)']);
+    expect(data.rows.map((row) => row.categoria)).toEqual(['Lazer', 'Assinatura']);
+    expect(plain(data.rows[0].resumo)).toBe('Lazer: maior em Novembro 2026 (R$ 214,06), menor em Outubro 2026 (R$ 79,00); Outubro→Novembro +R$ 135,06 (+171%)');
+  });
+});
