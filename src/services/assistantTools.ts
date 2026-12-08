@@ -112,6 +112,7 @@ function monthSummary(universe: AssistantUniverse, month: BudgetMonth, today: Da
       ja_guardado: money(universe, savedCents),
       falta_guardar: money(universe, Math.max(0, goalCents - savedCents)),
       // A pergunta "vou conseguir?" se responde pela sobra prevista, não pelo que já foi guardado.
+      meta_ja_atingida: savedCents >= goalCents,
       sobra_prevista_cobre_a_meta: leftoverCents >= goalCents,
       diferenca_sobra_menos_meta: money(universe, leftoverCents - goalCents),
     } : 'sem meta cadastrada',
@@ -326,11 +327,11 @@ export function buildPlannerSystem(universe: AssistantUniverse, today = new Date
     `Hoje: ${today.toLocaleDateString('pt-BR')}. Mês atual: ${calendar ? monthLabel(calendar) : monthLabel(universe.selectedMonth)}. Mês passado: ${universe.months[index - 1] ? monthLabel(universe.months[index - 1]) : 'não cadastrado'}. Mês aberto na tela: ${monthLabel(universe.selectedMonth)}.`,
     `Meses cadastrados: ${universe.months.map((month) => monthLabel(month)).join(', ')}.`,
     `Categorias: ${universe.categoryNames.join(', ')}.`,
-    'Ferramentas:',
+    'Consultas disponíveis:',
     buildToolCatalog(),
-    'Regras: escolha de 1 a 3 ferramentas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao".',
-    'Se for só cumprimento, agradecimento ou dúvida sobre como usar o app, não use ferramentas: responda curto em "resposta".',
-    'Retorne só JSON: {"ferramentas":[{"nome":"...","args":{...}}]} ou {"ferramentas":[],"resposta":"..."}.',
+    'Regras: escolha de 1 a 3 consultas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao".',
+    'Se for só cumprimento, agradecimento ou dúvida sobre como usar o app, não use consultas: responda curto em "resposta".',
+    'Você não tem funções para chamar: apenas escreva o plano. Retorne só JSON: {"consultas":[{"nome":"...","args":{...}}]} ou {"consultas":[],"resposta":"..."}.',
   ].join('\n');
 }
 
@@ -343,7 +344,7 @@ export function parsePlannerOutput(content: string): { calls: ToolCall[]; reply?
   }
   if (!parsed || typeof parsed !== 'object') return null;
   const record = parsed as Record<string, unknown>;
-  const list = Array.isArray(record.ferramentas) ? record.ferramentas : Array.isArray(record.tools) ? record.tools : [];
+  const list = Array.isArray(record.consultas) ? record.consultas : Array.isArray(record.ferramentas) ? record.ferramentas : Array.isArray(record.tools) ? record.tools : [];
   const calls = list
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
     .map((item) => ({ name: String(item.nome ?? item.name ?? ''), args: (item.args && typeof item.args === 'object' ? item.args : {}) as ToolArgs }))
@@ -377,19 +378,21 @@ export function serializeToolResults(results: ToolResult[]): string {
 
 export function buildAnswerSystem(): string {
   return [
-    'Você é a IA do Salvei, app de finanças pessoais. Responda em português brasileiro usando SOMENTE os RESULTADOS das ferramentas abaixo; eles já foram calculados pelo app com as regras certas. Não some, não estime e não invente valores, meses ou estabelecimentos: copie os valores formatados.',
+    'Você é a IA do Salvei, app de finanças pessoais. Responda em português brasileiro usando SOMENTE os RESULTADOS das consultas abaixo; eles já foram calculados pelo app com as regras certas. Não some, não estime e não invente valores, meses ou estabelecimentos: copie os valores formatados.',
     '"Minha parte" é o que o usuário paga; "bruto" inclui a parte de outras pessoas. Priorize minha parte e diga quando citar bruto.',
     'Mês "em andamento" é parcial; mês "fechado" está completo — nunca chame um mês fechado de parcial.',
-    'Meta de guardar: "vou conseguir?" se responde por sobra_prevista_cobre_a_meta (previsão), deixando claro que é previsão; já_guardado é o que foi registrado até agora.',
+    'Meta de guardar: se meta_ja_atingida for true, diga que a meta já foi batida. Senão, "vou conseguir?" se responde por sobra_prevista_cobre_a_meta, deixando claro que é previsão.',
     'Se um resultado tiver erro ou vier vazio, diga isso em uma frase e sugira o que o usuário pode fazer. Nunca diga que não tem acesso a outros meses: o app consulta qualquer mês cadastrado.',
-    'Formato: retorne só JSON {"blocos":[...],"sugestoes":["até 2 perguntas curtas de continuação"]}. Blocos possíveis:',
+    'Você não tem funções para chamar. Formato: retorne só JSON {"blocos":[...],"sugestoes":["até 2 perguntas"]}. Blocos possíveis:',
     '{"tipo":"texto","texto":"1 a 3 frases; **negrito** para o número principal"}',
     '{"tipo":"destaques","itens":[{"rotulo":"Sobra prevista","valor":"R$ 5.667,21","nota":"novembro","tom":"bom"|"ruim"|"neutro"}]} (2 a 4 itens)',
     '{"tipo":"tabela","titulo":"...","colunas":["Categoria","Nov 2026"],"linhas":[["Lazer","R$ 1.030,17"]]} (até 12 linhas, colunas curtas)',
     '{"tipo":"barras","titulo":"...","itens":[{"rotulo":"Lazer","valor":1030.17,"texto":"R$ 1.030,17"}]} (ranking de até 8; valor numérico igual ao texto)',
     '{"tipo":"lista","itens":["..."]}',
     '{"tipo":"aviso","texto":"limitação ou observação curta"}',
-    'Comece pela resposta direta (texto ou destaques). Use tabela para listas/comparações, barras para "onde mais gastei". Pergunta simples = 1 ou 2 blocos. Sem markdown de tabela dentro de texto.',
+    'Sempre comece com um bloco texto que responde direto e diz o período (ex.: "Em novembro, ..."). Depois, se ajudar: destaques só para 1 a 4 números-chave da pergunta; tabela para qualquer lista de itens (compras, contas, estabelecimentos, meses) com as colunas que os dados trazem; barras para ranking de categorias. Nunca use destaques para listar itens.',
+    'Tom "bom" só para notícia boa (meta batida, gasto que caiu); "ruim" para alerta; gasto comum é "neutro". Nota de destaque só com informação que está nos resultados. Pergunta simples = 1 ou 2 blocos. Sem markdown de tabela dentro de texto.',
+    'Sugestões: perguntas curtas que o USUÁRIO faria a seguir, na voz dele (ex.: "E em outubro?", "Quais compras de lazer?"), nunca perguntas suas para ele.',
   ].join('\n');
 }
 

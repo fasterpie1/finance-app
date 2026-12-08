@@ -137,3 +137,18 @@ describe('lançamento rápido', () => {
     expect(parseQuickPurchaseReply('Teste comida', 'name', [])).toEqual({ name: 'Teste comida' });
   });
 });
+
+describe('recusa de função nativa', () => {
+  it('tenta de novo uma vez quando a Groq recusa a chamada de função', async () => {
+    const { GroqRequestError, classifyGroqError } = await import('./groq');
+    expect(classifyGroqError('Tool choice is none, but model called a tool', 400).kind).toBe('format');
+    let calls = 0;
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'oi' }], async () => {
+      calls += 1;
+      if (calls === 1) throw new GroqRequestError('Tool choice is none, but model called a tool', 'format');
+      return '{"consultas":[],"resposta":"Oi! Posso ajudar com seus gastos."}';
+    }, today);
+    expect(calls).toBe(2);
+    expect(outcome).toEqual({ kind: 'text', text: 'Oi! Posso ajudar com seus gastos.' });
+  });
+});

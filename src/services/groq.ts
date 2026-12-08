@@ -103,7 +103,7 @@ export function classifyGroqError(
       rateLimit,
     );
   }
-  if (/parsing failed|failed_generation|failed to generate json|could not be parsed|json_validate_failed|encerrou a resposta|resposta inválida/i.test(message)) return new GroqRequestError(message, 'format');
+  if (/tool choice is none|called a tool|parsing failed|failed_generation|failed to generate json|could not be parsed|json_validate_failed|encerrou a resposta|resposta inválida/i.test(message)) return new GroqRequestError(message, 'format');
   if (status === 401 || /não autenticado|invalid login|jwt expired/i.test(message)) return new GroqRequestError(message, 'session');
   if (/failed to fetch|network|tempo limite/i.test(message)) return new GroqRequestError(message, 'network');
   return new GroqRequestError(message, 'request');
