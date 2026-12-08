@@ -25,7 +25,7 @@ import type { BudgetMonth, ReimbursementReceipt } from '../types';
 import { ReimbursementPanel } from './ReimbursementPanel';
 import { RecurringChargesNotice } from './RecurringChargesNotice';
 import type { MissingCharge, RecurringCharge } from '../services/recurringCharges';
-import { getReimbursementBalancesAcrossMonths } from '../services/reimbursements';
+import { getMonthlyReimbursementBalances, getReimbursementBalancesAcrossMonths } from '../services/reimbursements';
 import { SharedSplitEditor } from './SharedSplitEditor';
 
 interface Props {
@@ -380,12 +380,16 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
     return false;
   };
   const pendingBillsOf = (bills: Bill[]): Bill[] => bills.filter(billMatchesFilter).filter((bill) => matchesQuery(bill.name));
+  const selectedMonthId = allMonths.find((month) => month.name === selectedMonthName && month.year === selectedMonthYear)?.id ?? '';
   // Um chip por pessoa nomeada; os que não têm valor no mês somem para não ocupar espaço.
   const ownerChips: OwnerChip[] = [
     { value: 'ME', label: t('me'), cents: charges.personalCents },
     { value: 'THIRD_PARTY', label: t('thirdParty'), cents: charges.thirdPartyCents },
+    // O valor do chip é o que a pessoa deve no mês aberto, não a soma de todos os meses.
     ...getReimbursementBalancesAcrossMonths(allMonths).map((group): OwnerChip => ({
-      value: `person:${group.name}`, label: group.name, cents: group.remainingCents,
+      value: `person:${group.name}`, label: group.name,
+      cents: getMonthlyReimbursementBalances(allMonths).find((item) => item.monthId === selectedMonthId
+        && item.name.toLocaleLowerCase() === group.name.toLocaleLowerCase())?.remainingCents ?? 0,
     })),
     { value: 'SHARED', label: t('shared'), cents: charges.sharedCents },
     { value: 'ALL', label: t('all'), cents: charges.totalCents },
@@ -574,7 +578,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
         })}
       </div>
       {filter.startsWith('person:') && (
-        <ReimbursementPanel key={filter} personName={filter.slice('person:'.length)} periodLabel={locale === 'en' ? 'Open balances by month' : 'Saldos em aberto por mês'} months={allMonths} selectedMonthId={allMonths.find((month) => month.name === selectedMonthName && month.year === selectedMonthYear)?.id ?? ''} hideValues={hideValues} onAdd={onAddReimbursement} onRemove={onRemoveReimbursement} />
+        <ReimbursementPanel key={filter} personName={filter.slice('person:'.length)} periodLabel={locale === 'en' ? 'Open balances by month' : 'Saldos em aberto por mês'} months={allMonths} selectedMonthId={selectedMonthId} hideValues={hideValues} onAdd={onAddReimbursement} onRemove={onRemoveReimbursement} />
       )}
       {!grouped && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: -6 }}>

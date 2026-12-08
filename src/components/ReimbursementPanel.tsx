@@ -66,9 +66,9 @@ const copy = {
 
 const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
 const buttonStyle: CSSProperties = {
-  minHeight: 44, minWidth: 44, padding: '10px 14px', borderRadius: 8,
+  minHeight: 40, minWidth: 44, padding: '8px 12px', borderRadius: 8, fontSize: 13,
   border: '1px solid var(--spending-border)', background: 'var(--spending-surface)',
-  color: 'var(--spending-accent)', cursor: 'pointer', font: 'inherit', outlineOffset: 3,
+  color: 'var(--spending-accent)', cursor: 'pointer', fontFamily: 'inherit', outlineOffset: 3,
 };
 const fieldStyle: CSSProperties = {
   minHeight: 44, width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '10px 12px',
@@ -212,10 +212,10 @@ function PersonReimbursementPanel({ personName, periodLabel, months, selectedMon
 
   return (
     <section className="spending-insights spending-card spending-reimbursements" aria-labelledby={`${id}-title`}
-      style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 16, borderRadius: 12,
+      style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderRadius: 12,
         border: '1px solid var(--spending-border)', background: 'var(--spending-surface)', color: 'var(--spending-text)' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-        <h3 id={`${id}-title`} style={{ margin: 0, overflowWrap: 'anywhere' }}>{text.title} — {personName}</h3>
+        <h3 id={`${id}-title`} style={{ margin: 0, fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' }}>{text.title} — {personName}</h3>
         {hasReimbursement && (
           <span role="status" style={{ color: isSettled ? 'var(--spending-positive)' : 'var(--spending-negative)',
             fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
@@ -223,11 +223,11 @@ function PersonReimbursementPanel({ personName, periodLabel, months, selectedMon
           </span>
         )}
       </div>
-      <div className="spending-reimbursement-month" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div className="spending-reimbursement-month" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ color: 'var(--spending-muted)', fontSize: 12 }}>
           {text.openIn} {selectedMonth ? formatMonthFull(selectedMonth.name, selectedMonth.year, locale) : ''}
         </span>
-        <strong style={{ fontSize: 28, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere',
+        <strong style={{ fontSize: 18, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere',
           color: remainingCents > 0 ? 'var(--spending-text)' : owedCents > 0 ? 'var(--spending-positive)' : 'var(--spending-muted)' }}>
           {remainingCents > 0 || owedCents === 0 ? money(remainingCents) : text.allPaid}
         </strong>
