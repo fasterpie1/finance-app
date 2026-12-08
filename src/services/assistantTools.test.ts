@@ -182,3 +182,15 @@ describe('meses fechados e várias categorias', () => {
     expect(data.rows[0].resumo.replace(/[\u00a0\u202f]/g, ' ')).toBe('Lazer: maior em Novembro 2026 (R$ 214,06), menor em Outubro 2026 (R$ 79,00); Outubro→Novembro +R$ 135,06 (+171%)');
   });
 });
+
+describe('regras fixas no fluxo', () => {
+  it('"meses fechados" tira o mês em andamento mesmo se o modelo esquecer', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const replies = ['{"consultas":[{"nome":"gastos_por_categoria","args":{"meses":["Outubro 2026","Novembro 2026","Dezembro 2026"]}}]}', '{"blocos":[{"tipo":"texto","texto":"ok"}]}'];
+    await answerWithTools(universe, [{ role: 'user', content: 'compare os últimos 3 meses fechados' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
+    expect(String((sent[1].messages as Array<{ content: string }>)[0].content)).not.toContain('Dezembro 2026 (em andamento');
+  });
+  it('sugestão com "você" é descartada', () => {
+    expect(parseStructuredAnswer('{"blocos":[{"tipo":"texto","texto":"a"}],"sugestoes":["Quais outras categorias você quer analisar?","E em outubro?"]}')?.suggestions).toEqual(['E em outubro?']);
+  });
+});

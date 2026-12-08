@@ -480,7 +480,7 @@ export function parseStructuredAnswer(content: string): StructuredAnswer | null 
   if (blocks.length === 0) return null;
   // Sugestão é uma pergunta que o usuário toca para enviar; "Quer que eu...?" não serve como pergunta dele.
   const suggestions = Array.isArray(record.sugestoes)
-    ? record.sugestoes.map(str).filter((text) => text && text.length <= 80 && !/^(gostaria|quer|deseja|precisa|posso|voc[eê])\b/i.test(text)).slice(0, 2)
+    ? record.sugestoes.map(str).filter((text) => text && text.length <= 80 && !/^(gostaria|quer|deseja|precisa|posso)\b|(^|\s)voc[eê](?=[\s?,.!]|$)|\bposso\b|te ajudar/i.test(text)).slice(0, 2)
     : [];
   return { blocks, suggestions };
 }

@@ -57,7 +57,11 @@ export async function answerWithTools(
   const plan = parsePlannerOutput(await sendOnceMore(buildPlannerRequest(universe, history, today)));
   if (!plan) return null;
   if (plan.calls.length === 0) return plan.reply ? { kind: 'text', text: plan.reply } : null;
-  const results = runAssistantTools(plan.calls, universe, today);
+  // Regras que não dependem do modelo lembrar: "meses fechados" sempre tira o mês em andamento.
+  const question = [...history].reverse().find((message) => message.role === 'user')?.content ?? '';
+  const closedOnly = /\bfechad|sem (?:contar )?(?:o )?m[eê]s atual|sem dezembro|tirando (?:o )?m[eê]s atual/i.test(question);
+  const calls = closedOnly ? plan.calls.map((call) => ({ ...call, args: { ...call.args, excluir_atual: true } })) : plan.calls;
+  const results = runAssistantTools(calls, universe, today);
   const raw = await sendOnceMore(buildAnswerRequest(serializeToolResults(results), history));
   const answer = parseStructuredAnswer(raw);
   return answer ? { kind: 'answer', answer } : null;
