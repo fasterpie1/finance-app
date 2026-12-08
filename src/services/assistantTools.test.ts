@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import type { Bill, BudgetMonth, CreditCardInvoice } from '../types';
+import { BILL_CATEGORY_LABELS, formatCurrency } from '../types';
+import type { AssistantUniverse } from './assistantContext';
+import { blocksToText, buildPlannerSystem, parsePlannerOutput, parseStructuredAnswer, runAssistantTools, serializeToolResults } from './assistantTools';
+import { answerWithTools } from './assistantToolChat';
+import { parseQuickPurchaseDetails, parseQuickPurchaseReply } from './quickPurchase';
+
+const plain = (value: unknown) => JSON.stringify(value).replace(/[\u00a0\u202f]/g, ' ');
+
+function bill(partial: Partial<Bill>): Bill {
+  return { id: partial.name ?? 'b', name: 'Conta', category: 'outros', amount: 100, dueDay: 10, type: 'mensal', isPaid: false, month: 'Novembro', note: '', ...partial } as Bill;
+}
+
+function invoice(id: string, month: string, items: Array<[string, number, string, string?]>): CreditCardInvoice {
+  return {
+    id, month, year: 2026, isPaid: false,
+    transactions: items.map(([merchant, cents, category, owner], index) => ({
+      id: `${id}-${index}`, invoiceId: id, merchant, amountCents: cents, type: 'PURCHASE', owner: (owner ?? 'ME') as 'ME',
+      category: category as 'lazer', date: `2026-${month === 'Outubro' ? '10' : month === 'Novembro' ? '11' : '12'}-0${index + 1}`,
+      ...(owner === 'SHARED' ? { personalAmountCents: Math.round(cents / 2), thirdPartyName: 'Ana' } : {}),
+    })),
+  } as CreditCardInvoice;
+}
+
+const october: BudgetMonth = { id: 'o', name: 'Outubro', year: 2026, income: 9000, bills: [bill({ name: 'Internet', amount: 240, isPaid: true, month: 'Outubro' })], creditCardInvoices: [invoice('io', 'Outubro', [['IFD*PIZZARIA', 7900, 'lazer'], ['MP *MELIMAIS', 1990, 'assinatura']])] };
+const november: BudgetMonth = {
+  id: 'n', name: 'Novembro', year: 2026, income: 10228.75, savingsGoal: 5500, savedAmount: 0,
+  bills: [bill({ name: 'Internet', amount: 240, isPaid: true }), bill({ name: 'Apple TV', amount: 34.9, category: 'assinatura', isOnCreditCard: false, thirdPartyNames: ['Jéssica'] })],
+  creditCardInvoices: [invoice('in', 'Novembro', [['IFD*PIZZARIA', 11406, 'lazer'], ['MP *MELIMAIS', 1990, 'assinatura'], ['JANTAR', 20000, 'lazer', 'SHARED']])],
+};
+const december: BudgetMonth = { id: 'd', name: 'Dezembro', year: 2026, income: 8949.18, bills: [bill({ name: 'Internet', amount: 240, month: 'Dezembro' })], creditCardInvoices: [invoice('id', 'Dezembro', [['MP *MELIMAIS', 1990, 'assinatura']])] };
+const today = new Date(2026, 11, 8);
+
+const universe: AssistantUniverse = {
+  months: [october, november, december], cards: [], selectedMonth: december,
+  money: (amount) => formatCurrency(amount),
+  categoryLabel: (category) => BILL_CATEGORY_LABELS[category as keyof typeof BILL_CATEGORY_LABELS] ?? category,
+  categoryNames: ['Lazer', 'Assinatura', 'Internet'],
+  dashboard: { totalPlanned: 0, totalPaid: 0, remaining: 0 },
+};
+
+describe('ferramentas da IA', () => {
+  it('meta: a previsão de sobra responde se vai bater, mesmo sem nada guardado ainda', () => {
+    const [result] = runAssistantTools([{ name: 'resumo_mes', args: { mes: 'mês passado' } }], universe, today);
+    const data = result.data as { mes: string; situacao: string; meta_de_guardar: Record<string, unknown> };
+    expect(data.mes).toBe('Novembro 2026');
+    expect(data.situacao).toBe('fechado');
+    expect(data.meta_de_guardar.sobra_prevista_cobre_a_meta).toBe(true);
+  });
+
+  it('enxerga meses anteriores e compara categorias com diferença pronta', () => {
+    const [result] = runAssistantTools([{ name: 'gastos_por_categoria', args: { meses: ['Outubro 2026', 'Novembro 2026'], fonte: 'cartao' } }], universe, today);
+    const text = plain(result.data);
+    expect(text).toContain('"categoria":"Lazer","Outubro 2026":"R$ 79,00","Novembro 2026":"R$ 214,06"');
+    expect(text).toContain('"diferenca":"+R$ 135,06"');
+  });
+
+  it('lista só os lançamentos meus, sem a parte da Ana', () => {
+    const [result] = runAssistantTools([{ name: 'lancamentos', args: { mes: 'Novembro 2026', categoria: 'Lazer', dono: 'compartilhado' } }], universe, today);
+    expect(plain(result.data)).toContain('"estabelecimento":"JANTAR"');
+    expect(plain(result.data)).toContain('"bruto":"R$ 200,00","minha_parte":"R$ 100,00"');
+  });
+
+  it('acha uma assinatura pelo nome em vários meses e diz se já é conta fixa', () => {
+    const [result] = runAssistantTools([{ name: 'historico_estabelecimento', args: { busca: 'melimais' } }], { ...universe, selectedMonth: november }, today);
+    const data = result.data as { ja_cadastrado_como_conta_fixa: unknown; meses: Array<{ vezes: number }> };
+    expect(data.ja_cadastrado_como_conta_fixa).toBe('não');
+    expect(data.meses.map((month) => month.vezes)).toEqual([1, 1, 1]);
+  });
+
+  it('candidatos a fixo usam os meses fechados', () => {
+    const [result] = runAssistantTools([{ name: 'candidatos_a_conta_fixa', args: { ultimos: 2 } }], universe, today);
+    const data = result.data as { meses: string[]; itens: Array<{ nome: string }> };
+    expect(data.meses).toEqual(['Outubro 2026', 'Novembro 2026']);
+    expect(data.itens.map((item) => item.nome).join(' ')).toMatch(/MELIMAIS/i);
+  });
+
+  it('contas fixas mostram a divisão', () => {
+    const [result] = runAssistantTools([{ name: 'contas_fixas', args: { mes: 'Novembro 2026' } }], universe, today);
+    expect(plain(result.data)).toContain('"nome":"Apple TV","categoria":"Assinatura","valor":"R$ 34,90","minha_parte":"R$ 17,45","dividida_com":"Jéssica"');
+  });
+
+  it('ferramenta inventada ou mês inexistente vira erro explicado, não quebra', () => {
+    const results = runAssistantTools([{ name: 'apagar_tudo' }, { name: 'resumo_mes', args: { mes: 'Março 2020' } }], universe, today);
+    expect(results.map((result) => result.ok)).toEqual([false, false]);
+    expect(serializeToolResults(results)).toContain('erro');
+  });
+
+  it('o planejador recebe o calendário certo', () => {
+    const system = buildPlannerSystem(universe, today);
+    expect(system).toContain('Mês atual: Dezembro 2026. Mês passado: Novembro 2026.');
+  });
+});
+
+describe('formato das respostas', () => {
+  it('lê o plano e ignora ferramentas desconhecidas', () => {
+    expect(parsePlannerOutput('{"ferramentas":[{"nome":"resumo_mes","args":{"mes":"Novembro 2026"}},{"nome":"x"}]}'))
+      .toEqual({ calls: [{ name: 'resumo_mes', args: { mes: 'Novembro 2026' } }], reply: undefined });
+    expect(parsePlannerOutput('{"ferramentas":[],"resposta":"Oi!"}')).toEqual({ calls: [], reply: 'Oi!' });
+    expect(parsePlannerOutput('sem json')).toBeNull();
+  });
+
+  it('valida blocos e descarta o que veio quebrado', () => {
+    const answer = parseStructuredAnswer(JSON.stringify({
+      blocos: [
+        { tipo: 'destaques', itens: [{ rotulo: 'Sobra prevista', valor: 'R$ 5.667,21', tom: 'bom' }, { rotulo: '' }] },
+        { tipo: 'tabela', colunas: ['Categoria', 'Nov'], linhas: [['Lazer', 'R$ 1.030,17']] },
+        { tipo: 'barras', itens: [{ rotulo: 'Lazer', valor: 'abc', texto: 'x' }] },
+        { tipo: 'desconhecido' },
+      ],
+      sugestoes: ['E em outubro?'],
+    }));
+    expect(answer?.blocks.map((block) => block.tipo)).toEqual(['destaques', 'tabela']);
+    expect(blocksToText(answer!)).toContain('Lazer | R$ 1.030,17');
+  });
+
+  it('fluxo completo: plano → app calcula → resposta em blocos', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const replies = [
+      '{"ferramentas":[{"nome":"resumo_mes","args":{"mes":"Novembro 2026"}}]}',
+      '{"blocos":[{"tipo":"texto","texto":"Sim, a previsão cobre a meta."}]}',
+    ];
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'vou bater a meta de novembro?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
+    expect(outcome?.kind).toBe('answer');
+    const answerSystem = String((sent[1].messages as Array<{ content: string }>)[0].content);
+    expect(answerSystem.replace(/[\u00a0\u202f]/g, ' ')).toContain('"sobra_prevista_cobre_a_meta":true');
+  });
+});
+
+describe('lançamento rápido', () => {
+  it('entende "1 real"', () => {
+    expect(parseQuickPurchaseDetails('Almoço 1 real, categoria alimentação, comprei hoje, no débito', ['Alimentação']).amount).toBe(1);
+  });
+  it('"Confirmado" não vira nome da compra', () => {
+    expect(parseQuickPurchaseReply('Confirmado', 'name', [])).toEqual({});
+    expect(parseQuickPurchaseReply('Teste comida', 'name', [])).toEqual({ name: 'Teste comida' });
+  });
+});

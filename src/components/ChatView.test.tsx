@@ -189,7 +189,7 @@ beforeEach(() => {
   vi.stubGlobal('sessionStorage', storage);
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: forbidden } });
   props = {
-    universe, userId: 'usuario-ficticio', isActive: true, onCommand: vi.fn(),
+    universe, userId: 'usuario-ficticio', isActive: true, onCommand: vi.fn(), toolAnswers: false,
     calendarActions: {
       createBillReminder: vi.fn(), createInvoiceReminder: vi.fn(), listEvents: vi.fn(),
       createEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),

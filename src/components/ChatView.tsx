@@ -6,6 +6,9 @@ import { startSpeechInput, supportsSpeechInput } from '../services/speechInput';
 import { readUserStorage, removeUserStorage, writeUserStorage } from '../services/userStorage';
 import { usePreferences } from '../i18n';
 import { MarkdownLite } from './MarkdownLite';
+import { AssistantBlocks } from './AssistantBlocks';
+import { blocksToText, type StructuredAnswer } from '../services/assistantTools';
+import { answerWithTools } from '../services/assistantToolChat';
 import {
   type AssistantUniverse,
   buildAssistantDataSection,
@@ -18,12 +21,14 @@ import {
 } from '../services/assistantContext';
 import { type BudgetMonth } from '../types';
 import { type AssistantCommand, type AssistantOutcome } from '../services/assistantCommands';
-import { getMissingQuickPurchaseField, parseQuickPurchaseDetails, parseQuickPurchaseReply, quickPurchaseQuestion } from '../services/quickPurchase';
+import { getMissingQuickPurchaseField, isConfirmationReply, parseQuickPurchaseDetails, parseQuickPurchaseReply, quickPurchaseQuestion } from '../services/quickPurchase';
 
 interface Message {
   role: 'user' | 'assistant' | 'error';
   content: string;
   photoName?: string;
+  /** Resposta em blocos (texto, destaques, tabela, barras) do fluxo com ferramentas. */
+  answer?: StructuredAnswer;
 }
 
 interface Props {
@@ -37,6 +42,8 @@ interface Props {
   calendarActions?: CalendarAssistantActions;
   /** Interpreta o JSON do modelo contra os dados reais e devolve a resposta ou a mudança pendente. */
   onCommand?: (command: AssistantCommand) => AssistantOutcome;
+  /** Consultas pelo fluxo com ferramentas (padrão). Desligado, usa só o contexto em texto. */
+  toolAnswers?: boolean;
 }
 
 export interface CalendarAssistantActions {
@@ -109,7 +116,7 @@ const IconAI = () => (
   </svg>
 );
 
-export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, embedded = false, quickPurchase = false, quickPrompt, onQuickPromptConsumed, calendarActions, onCommand }) => {
+export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, embedded = false, quickPurchase = false, quickPrompt, onQuickPromptConsumed, calendarActions, onCommand, toolAnswers = true }) => {
   const { t, locale, formatMoney } = usePreferences();
   const [messages, setMessages] = useState<Message[]>(() => loadChat(userId));
   const [input, setInput] = useState('');
@@ -329,7 +336,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
     const typed = (text ?? input).trim();
     const msg = typed || (image ? t('chatDescribePhoto') : '');
     if (!msg || showKeySetup || inFlightRef.current || imageLoading || dictating || !isActive) return;
-    if (quickPurchase && pending && /^(?:sim|confirmar|confirmo|pode lançar|pode lancar|pode salvar|pode salvar a compra|salvar|lançar|lancar|ok|pode)$/i.test(msg.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) {
+    if (quickPurchase && pending && (isConfirmationReply(msg) || /^(?:confirmar|pode salvar a compra|salvar|lancar|lançar)$/i.test(msg.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '')))) {
       setInput('');
       applyPending(msg);
       return;
@@ -490,6 +497,25 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
         if (!command) throw new GroqRequestError('Resposta inválida da IA após uma tentativa de correção.', 'format');
         return { content: repairedContent, command };
       };
+      // Consultas: a IA escolhe as ferramentas, o app calcula e a resposta volta em blocos.
+      // Se o modelo sair do formato, segue o fluxo antigo com o contexto em texto.
+      if (toolAnswers && !structured && !image && !quickPurchase) {
+        try {
+          const toolHistory = buildAssistantHistory(storedHistory)
+            .filter((message): message is { role: 'user' | 'assistant'; content: string } => message.role === 'user' || message.role === 'assistant');
+          const outcome = await answerWithTools(universe, toolHistory, sendMeasured);
+          if (requestId !== requestRef.current) return;
+          if (outcome) {
+            setMessages((prev) => [...prev, outcome.kind === 'answer'
+              ? { role: 'assistant' as const, content: blocksToText(outcome.answer), answer: outcome.answer }
+              : { role: 'assistant' as const, content: outcome.text }]);
+            return;
+          }
+        } catch (error) {
+          if (!(error instanceof GroqRequestError) || (error.kind !== 'format' && error.kind !== 'truncated')) throw error;
+        }
+        if (requestId !== requestRef.current) return;
+      }
       const initialRequest = requestFor(detailMonth, requestIntents.includes('calendar'), includeDetails, historyMessages);
       if (!structured) {
         const answer = await sendMeasured(initialRequest);
@@ -723,9 +749,9 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
                 {m.role === 'error' ? <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg> : <IconAI />}
               </div>
             )}
-            <div className={`theme-ai-message theme-ai-message-${m.role}`} data-latest={i === messages.length - 1 ? '' : undefined} style={{ maxWidth: '85%', background: m.role === 'user' ? '#1a2a4a' : m.role === 'error' ? '#1a1010' : '#141414', border: `1px solid ${m.role === 'user' ? '#1e3050' : m.role === 'error' ? '#2a1515' : '#1e1e1e'}`, borderRadius: m.role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px', padding: '9px 13px', fontSize: 13, color: m.role === 'error' ? '#ef4444' : '#c0c0c0', lineHeight: 1.6, whiteSpace: m.role === 'assistant' ? 'normal' : 'pre-wrap', wordBreak: 'break-word' }}>
+            <div className={`theme-ai-message theme-ai-message-${m.role}`} data-latest={i === messages.length - 1 ? '' : undefined} style={{ maxWidth: m.answer ? '92%' : '85%', width: m.answer ? '92%' : undefined, background: m.role === 'user' ? '#1a2a4a' : m.role === 'error' ? '#1a1010' : '#141414', border: `1px solid ${m.role === 'user' ? '#1e3050' : m.role === 'error' ? '#2a1515' : '#1e1e1e'}`, borderRadius: m.role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px', padding: '9px 13px', fontSize: 13, color: m.role === 'error' ? '#ef4444' : '#c0c0c0', lineHeight: 1.6, whiteSpace: m.role === 'assistant' ? 'normal' : 'pre-wrap', wordBreak: 'break-word' }}>
               {m.photoName && <div className="chat-media-note">{t('chatPhotoLabel', { name: m.photoName })}</div>}
-              {m.role === 'assistant' ? <MarkdownLite text={m.content} /> : m.content}
+              {m.role === 'assistant' ? (m.answer ? <AssistantBlocks answer={m.answer} onSuggestion={i === messages.length - 1 ? (text) => { void sendMessageRef.current(text); } : undefined} /> : <MarkdownLite text={m.content} />) : m.content}
             </div>
           </div>
         ))}
