@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import './AppOpeningAnimation.css';
+import { shouldShowOpening } from '../services/openingAnimation';
 
 export function AppOpeningAnimation() {
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(() => shouldShowOpening());
 
   useEffect(() => {
+    if (!visible) return;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timer = window.setTimeout(() => setVisible(false), reducedMotion ? 800 : 2520);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [visible]);
 
   if (!visible) return null;
 
