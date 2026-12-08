@@ -82,6 +82,9 @@ export function cleanChargeName(raw: string): string {
   let name = raw.trim()
     .replace(/^(?:[A-Z]{1,5}\s?\*\s?)+/i, '')
     .replace(/\s+\d{3,}.*$/, '')
+    // Código de reserva ou pedido depois do "*" (ex.: "AIRBNB * HM8A59NBSD") não vai para a pessoa.
+    .replace(/\s*\*\s*(?=[^*]*\d)[^*]*$/, '')
+    .replace(/[\s*]+$/, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
   if (!name) name = raw.trim();

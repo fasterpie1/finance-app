@@ -161,6 +161,9 @@ describe('cobrança de um mês só', () => {
     expect(cleanChargeName('MP *MELIMAIS')).toBe('Melimais');
     expect(cleanChargeName('PREZUNIC 743')).toBe('Prezunic');
     expect(cleanChargeName('Apple TV')).toBe('Apple TV');
+    expect(cleanChargeName('AIRBNB * HM8A59NBSD')).toBe('Airbnb');
+    expect(cleanChargeName('JIM.COM* 61318264 NAI')).toBe('Jim.com');
+    expect(cleanChargeName('DECOLAR')).toBe('Decolar');
   });
   it('só o mês escolhido, com a parte da pessoa e sem datas', async () => {
     const { getReimbursementImageSummaryForMonth } = await import('./reimbursementImage');
