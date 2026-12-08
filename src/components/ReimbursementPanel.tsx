@@ -8,7 +8,7 @@ import {
   getReimbursementBalancesAcrossMonths,
   isValidReimbursementDate,
 } from '../services/reimbursements';
-import { createReimbursementPng, getReimbursementImageSummaryAcrossMonths } from '../services/reimbursementImage';
+import { createMonthReimbursementPng, createReimbursementPng, getReimbursementImageSummaryAcrossMonths, getReimbursementImageSummaryForMonth } from '../services/reimbursementImage';
 
 export interface ReimbursementPanelProps {
   personName: string;
@@ -130,11 +130,11 @@ function PersonReimbursementPanel({ personName, periodLabel, months, selectedMon
       .filter((receipt) => receipt.personName.trim().toLocaleLowerCase() === normalizedName)
       .map((receipt) => ({ ...receipt, monthId: month.id, monthName: month.name, year: month.year }))
   )).sort((first, second) => second.date.localeCompare(first.date));
-  const imageSummary = getReimbursementImageSummaryAcrossMonths(
-    personName,
-    periodLabel ?? (locale === 'en' ? 'Open balances by source month' : 'Saldos em aberto por mês de origem'),
-    months,
-  );
+  // A imagem é para a pessoa: só o mês escolhido, com a parte dela em cada despesa.
+  const imageMonth = months.find((month) => month.id === selectedMonthId);
+  const imageSummary = imageMonth
+    ? getReimbursementImageSummaryForMonth(personName, `${imageMonth.name} ${imageMonth.year}`, imageMonth)
+    : getReimbursementImageSummaryAcrossMonths(personName, periodLabel ?? (locale === 'en' ? 'Open balances by source month' : 'Saldos em aberto por mês de origem'), months);
   const money = (cents: number) => hideValues ? '••••' : formatMoney(centsToAmount(cents));
   const displayDate = (value: string) => isValidReimbursementDate(value)
     ? new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : locale, { dateStyle: 'short' }).format(new Date(`${value}T12:00:00`))
@@ -175,7 +175,7 @@ function PersonReimbursementPanel({ personName, periodLabel, months, selectedMon
     setImageError('');
     setImageNotice('');
     try {
-      const blob = await createReimbursementPng(imageSummary, locale);
+      const blob = imageMonth ? await createMonthReimbursementPng(imageSummary, locale) : await createReimbursementPng(imageSummary, locale);
       const safeName = personName.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pessoa';
       if (action === 'share') {

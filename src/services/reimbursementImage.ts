@@ -77,6 +77,35 @@ export function getReimbursementImageSummaryAcrossMonths(
   };
 }
 
+/** "IFD*DANIDU PIZZARIA GR" → "Danidu Pizzaria Gr": tira prefixo de maquininha e números de loja. */
+export function cleanChargeName(raw: string): string {
+  let name = raw.trim()
+    .replace(/^(?:[A-Z]{1,5}\s?\*\s?)+/i, '')
+    .replace(/\s+\d{3,}.*$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!name) name = raw.trim();
+  if (name === name.toUpperCase() && /[A-Z]/.test(name)) {
+    name = name.toLocaleLowerCase('pt-BR').replace(/(^|[\s/-])(\p{L})/gu, (_, sep: string, letter: string) => sep + letter.toLocaleUpperCase('pt-BR'));
+  }
+  return name.length > 40 ? `${name.slice(0, 39)}…` : name;
+}
+
+/**
+ * Cobrança de um mês só, para mandar à pessoa: o que ela deve naquele mês, o que já pagou e
+ * cada despesa com a parte dela. Sem outros meses, valor cheio da compra, datas ou cartão.
+ */
+export function getReimbursementImageSummaryForMonth(personName: string, periodLabel: string, month: BudgetMonth): ReimbursementImageSummary {
+  const invoices = month.creditCardInvoices ?? [];
+  const transactions = invoices.flatMap((invoice) => invoice.transactions);
+  const cardIds = new Map(invoices.flatMap((invoice) => invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)));
+  const summary = getReimbursementImageSummary(personName, periodLabel, transactions, month.reimbursementReceipts ?? [], month.bills, cardIds);
+  return {
+    ...summary,
+    items: summary.items.map((item) => ({ merchant: cleanChargeName(item.merchant), amountCents: item.amountCents, installmentCurrent: item.installmentCurrent, installmentTotal: item.installmentTotal })),
+  };
+}
+
 function formatCurrency(cents: number, locale: string): string {
   return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'pt-BR', {
     style: 'currency',
@@ -105,6 +134,88 @@ function drawText(
     visible = `${visible.slice(0, -2)}…`;
   }
   context.fillText(visible, x, y, maxWidth);
+}
+
+function roundedRect(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  context.beginPath();
+  context.moveTo(x + r, y);
+  context.arcTo(x + w, y, x + w, y + h, r);
+  context.arcTo(x + w, y + h, x, y + h, r);
+  context.arcTo(x, y + h, x, y, r);
+  context.arcTo(x, y, x + w, y, r);
+  context.closePath();
+  context.fill();
+}
+
+/** Imagem enxuta de um mês: total em destaque, uma linha por despesa e o que já foi pago. */
+export async function createMonthReimbursementPng(summary: ReimbursementImageSummary, locale: string): Promise<Blob> {
+  const en = locale === 'en';
+  const width = 1080;
+  const pad = 80;
+  const rowHeight = 92;
+  const paid = summary.receivedCents > 0;
+  const rows = summary.items.length + (paid ? 1 : 0);
+  const listTop = 560;
+  const height = listTop + Math.max(rows, 1) * rowHeight + 90;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Não foi possível preparar a imagem da cobrança.');
+  const firstName = summary.personName.split(/\s+/)[0] || summary.personName;
+
+  context.fillStyle = '#0b0f14';
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = '#8fa3b8';
+  context.font = '600 26px system-ui, sans-serif';
+  drawText(context, `${en ? 'CHARGE' : 'COBRANÇA'} · ${summary.periodLabel.toLocaleUpperCase(en ? 'en-US' : 'pt-BR')}`, pad, 140, width - pad * 2);
+  context.fillStyle = '#f2f5f8';
+  context.font = '700 60px system-ui, sans-serif';
+  drawText(context, en ? 'Shared expenses' : 'Despesas divididas', pad, 216, width - pad * 2);
+  context.fillStyle = '#a8b2bf';
+  context.font = '36px system-ui, sans-serif';
+  drawText(context, `${en ? 'For' : 'Para'} ${firstName}`, pad, 272, width - pad * 2);
+
+  context.fillStyle = '#121923';
+  roundedRect(context, pad, 320, width - pad * 2, 190, 32);
+  context.fillStyle = '#a8b2bf';
+  context.font = '28px system-ui, sans-serif';
+  const due = Math.max(0, summary.remainingCents);
+  context.fillText(paid ? (en ? 'Still due' : 'Falta pagar') : (en ? 'Total due' : 'Total a pagar'), pad + 40, 384);
+  context.fillStyle = due === 0 ? '#73d5a2' : '#f2f5f8';
+  context.font = '700 80px system-ui, sans-serif';
+  drawText(context, due === 0 ? (en ? 'All paid' : 'Tudo pago') : formatCurrency(due, locale), pad + 40, 470, width - pad * 2 - 80);
+
+  const line = (y: number, label: string, sub: string, value: string, color: string) => {
+    context.fillStyle = '#1e2732';
+    context.fillRect(pad, y, width - pad * 2, 2);
+    context.fillStyle = color;
+    context.font = '34px system-ui, sans-serif';
+    drawText(context, label, pad, y + (sub ? 48 : 58), width - pad * 2 - 300);
+    if (sub) {
+      context.fillStyle = '#8793a1';
+      context.font = '26px system-ui, sans-serif';
+      drawText(context, sub, pad, y + 80, width - pad * 2 - 300);
+    }
+    context.fillStyle = color;
+    context.font = '600 34px system-ui, sans-serif';
+    context.textAlign = 'right';
+    context.fillText(value, width - pad, y + (sub ? 48 : 58));
+    context.textAlign = 'left';
+  };
+  summary.items.forEach((item, index) => {
+    const installment = Number.isSafeInteger(item.installmentCurrent) && Number.isSafeInteger(item.installmentTotal) && (item.installmentTotal ?? 0) > 1
+      ? `${en ? 'installment' : 'parcela'} ${item.installmentCurrent} ${en ? 'of' : 'de'} ${item.installmentTotal}` : '';
+    line(listTop + index * rowHeight, item.merchant, installment, formatCurrency(item.amountCents, locale), item.amountCents < 0 ? '#73d5a2' : '#f2f5f8');
+  });
+  if (paid) line(listTop + summary.items.length * rowHeight, en ? 'Already received' : 'Já recebido', '', `− ${formatCurrency(summary.receivedCents, locale)}`, '#73d5a2');
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Não foi possível exportar a imagem em PNG.'));
+    }, 'image/png');
+  });
 }
 
 export async function createReimbursementPng(summary: ReimbursementImageSummary, locale: string): Promise<Blob> {

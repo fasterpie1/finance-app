@@ -153,3 +153,30 @@ describe('resumo de cobrança para imagem', () => {
     }
   });
 });
+
+describe('cobrança de um mês só', () => {
+  it('limpa nomes de maquininha e números de loja', async () => {
+    const { cleanChargeName } = await import('./reimbursementImage');
+    expect(cleanChargeName('IFD*DANIDU PIZZARIA GR')).toBe('Danidu Pizzaria Gr');
+    expect(cleanChargeName('MP *MELIMAIS')).toBe('Melimais');
+    expect(cleanChargeName('PREZUNIC 743')).toBe('Prezunic');
+    expect(cleanChargeName('Apple TV')).toBe('Apple TV');
+  });
+  it('só o mês escolhido, com a parte da pessoa e sem datas', async () => {
+    const { getReimbursementImageSummaryForMonth } = await import('./reimbursementImage');
+    const month = {
+      id: 'd', name: 'Dezembro', year: 2026, income: 0,
+      bills: [{ id: 'a', name: 'Apple TV', category: 'assinatura', amount: 34.9, dueDay: 8, type: 'mensal', isPaid: false, month: 'Dezembro', note: '', thirdPartyNames: ['Ana'] }],
+      creditCardInvoices: [{ id: 'i', month: 'Dezembro', year: 2026, isPaid: false, transactions: [
+        { id: 't', invoiceId: 'i', merchant: 'IFD*JANTAR BAR', amountCents: 24000, type: 'PURCHASE', owner: 'SHARED', personalAmountCents: 12000, thirdPartyName: 'Ana', category: 'lazer', date: '2026-12-05' },
+      ] }],
+      reimbursementReceipts: [{ id: 'r', personName: 'Ana', amountCents: 5000, date: '2026-12-06' }],
+    } as unknown as Parameters<typeof getReimbursementImageSummaryForMonth>[2];
+    const summary = getReimbursementImageSummaryForMonth('Ana', 'Dezembro 2026', month);
+    expect(summary.items).toEqual([
+      { merchant: 'Jantar Bar', amountCents: 12000, installmentCurrent: undefined, installmentTotal: undefined },
+      { merchant: 'Apple TV', amountCents: 1745, installmentCurrent: undefined, installmentTotal: undefined },
+    ]);
+    expect([summary.owedCents, summary.receivedCents, summary.remainingCents]).toEqual([13745, 5000, 8745]);
+  });
+});
