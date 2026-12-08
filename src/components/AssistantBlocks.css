@@ -1,0 +1,39 @@
+/* Cores por papel: o modo claro troca só os tokens, cada bloco herda sozinho. */
+.ai-blocks {
+  --ai-surface: #1a1a1d; --ai-line: #2a2a30; --ai-text: #ececec; --ai-muted: #a1a1a8;
+  --ai-accent: #ffd23f; --ai-good: #3dd68c; --ai-bad: #ff6b5e;
+  display: flex; flex-direction: column; gap: 10px; color: var(--ai-text); min-width: 0;
+}
+body[data-theme='light'] .ai-blocks {
+  --ai-surface: #f4f2ea; --ai-line: #e4e1d6; --ai-text: #1c1c1c; --ai-muted: #5e5c55;
+  --ai-accent: #8a6400; --ai-good: #12804c; --ai-bad: #c7362b;
+}
+.ai-block-text { line-height: 1.55; }
+.ai-block-note { margin: 0; font-size: 12px; color: var(--ai-muted); border-top: 1px dashed var(--ai-line); padding-top: 8px; }
+.ai-block-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ai-block-kpis[data-count='1'] { grid-template-columns: 1fr; }
+.ai-kpi { background: var(--ai-surface); border: 1px solid var(--ai-line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ai-kpi-label { font-size: 11px; color: var(--ai-muted); font-weight: 600; letter-spacing: 0.02em; }
+.ai-kpi-value { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ai-kpi-note { font-size: 11px; color: var(--ai-muted); }
+.ai-kpi[data-tone='bom'] .ai-kpi-value { color: var(--ai-good); }
+.ai-kpi[data-tone='ruim'] .ai-kpi-value { color: var(--ai-bad); }
+.ai-block-table, .ai-block-bars { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-block-table figcaption, .ai-block-bars figcaption { font-size: 12px; font-weight: 700; color: var(--ai-muted); }
+.ai-table-scroll { overflow-x: auto; border: 1px solid var(--ai-line); border-radius: 12px; }
+.ai-block-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ai-block-table th { text-align: left; font-weight: 600; color: var(--ai-muted); background: var(--ai-surface); padding: 7px 10px; white-space: nowrap; }
+.ai-block-table td { padding: 7px 10px; border-top: 1px solid var(--ai-line); }
+.ai-block-table td[data-numeric], .ai-block-table th:not(:first-child) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ai-bar-row { display: grid; grid-template-columns: minmax(64px, 30%) 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.ai-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-bar-track { height: 8px; border-radius: 4px; background: var(--ai-surface); overflow: hidden; }
+.ai-bar-fill { display: block; height: 100%; border-radius: 4px; background: var(--ai-accent); }
+.ai-bar-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ai-block-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.ai-block-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-block-suggestions button { min-height: 32px; border-radius: 16px; border: 1px solid var(--ai-line); background: transparent; color: var(--ai-text); font: inherit; font-size: 12px; padding: 4px 12px; cursor: pointer; }
+/* O MarkdownLite pinta negrito e código com cor fixa do modo escuro; aqui volta ao papel do tema. */
+.ai-blocks strong { color: var(--ai-text) !important; }
+body[data-theme='light'] .theme-ai-message strong { color: #141414 !important; }
+body[data-theme='light'] .theme-ai-message .chat-md-code { background: #f0eee6 !important; border-color: #e4e1d6 !important; }

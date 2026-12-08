@@ -10,9 +10,9 @@ function normalizeQuickPurchaseText(value: string): string {
 export function parseQuickPurchaseDetails(description: string, categoryNames: string[]): Partial<AssistantCommand> {
   let value = description
     .replace(/^\s*(?:(?:quero\s+)?lan[cç]ar\s+(?:(?:esta|essa|uma)\s+)?compra\s*:?\s*)/i, '')
-    .replace(/\b(?:no\s+)?valor\s+de\s*(?:r\$\s*)?\d[\d.,]*(?:\s*reais?)?/gi, ' ')
-    .replace(/r\$\s*\d[\d.,]*(?:\s*reais?)?/gi, ' ')
-    .replace(/\b\d+(?:[.,]\d{1,2})?\s*reais?\b/gi, ' ')
+    .replace(/\b(?:no\s+)?valor\s+de\s*(?:r\$\s*)?\d[\d.,]*(?:\s*rea(?:l|is))?/gi, ' ')
+    .replace(/r\$\s*\d[\d.,]*(?:\s*rea(?:l|is))?/gi, ' ')
+    .replace(/\b\d+(?:[.,]\d{1,2})?\s*rea(?:l|is)\b/gi, ' ')
     .replace(/\b(?:no|na|em|via|por)\s+(?:cart[aã]o\s+)?(?:d[eé]bito|cr[eé]dito|pix)\b/gi, ' ')
     .replace(/\b(?:hoje|ontem)\b/gi, ' ');
   for (const category of categoryNames) {
@@ -27,7 +27,7 @@ export function parseQuickPurchaseDetails(description: string, categoryNames: st
 
   const amountText = description.match(/\bvalor\s+(?:de\s*)?r\$\s*([\d.,]+)/i)?.[1]
     ?? description.match(/r\$\s*([\d.,]+)/i)?.[1]
-    ?? description.match(/\b([\d.,]+)\s*reais?\b/i)?.[1];
+    ?? description.match(/\b(\d[\d.,]*)\s*rea(?:l|is)\b/i)?.[1];
   if (amountText) {
     const normalizedAmount = amountText.includes(',')
       ? amountText.replace(/\./g, '').replace(',', '.')
@@ -79,12 +79,18 @@ function cleanPurchaseName(value: string): string {
     .trim();
 }
 
+/** "Confirmo", "ok", "isso" respondem uma confirmação, nunca são nome nem valor de compra. */
+export function isConfirmationReply(reply: string): boolean {
+  return /^(?:sim|s|ok|okay|isso|isso mesmo|certo|confirm(?:o|a|ado|ar)|pode(?: lancar| salvar)?|beleza|blz|manda|perfeito)[.!]*$/.test(normalizeQuickPurchaseText(reply.trim()));
+}
+
 export function parseQuickPurchaseReply(
   reply: string,
   field: QuickPurchaseField,
   categoryNames: string[],
 ): Partial<AssistantCommand> {
   const details = parseQuickPurchaseDetails(reply, categoryNames);
+  if (isConfirmationReply(reply)) return {};
   if (field === 'name') return { name: details.name ?? cleanPurchaseName(reply) };
   if (field === 'amount') return { ...details, amount: details.amount ?? parseReplyAmount(reply) };
   if (field === 'category') {
