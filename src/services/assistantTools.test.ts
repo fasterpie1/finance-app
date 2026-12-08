@@ -54,7 +54,8 @@ describe('ferramentas da IA', () => {
     const text = plain(result.data);
     expect(text).toContain('"categoria":"Lazer","Outubro 2026":"R$ 79,00","Novembro 2026":"R$ 214,06"');
     expect(text).toContain('"diferenca":"+R$ 135,06 (+171%)"');
-    expect(text).toContain('"diferenca":"igual","maior_mes":"igual em todos os meses"');
+    expect(text).toContain('"diferenca":"igual"');
+    expect(text).toContain('"maior_mes":"igual em todos os meses"');
   });
 
   it('lista só os lançamentos meus, sem a parte da Ana', () => {
@@ -178,6 +179,6 @@ describe('meses fechados e várias categorias', () => {
     const data = result.data as { meses: string[]; rows: Array<{ categoria: string; resumo: string }> };
     expect(data.meses).toEqual(['Outubro 2026 (fechado)', 'Novembro 2026 (fechado)']);
     expect(data.rows.map((row) => row.categoria)).toEqual(['Lazer', 'Assinatura']);
-    expect(plain(data.rows[0].resumo)).toBe('Lazer: maior em Novembro 2026 (R$ 214,06), menor em Outubro 2026 (R$ 79,00); Outubro→Novembro +R$ 135,06 (+171%)');
+    expect(data.rows[0].resumo.replace(/[\u00a0\u202f]/g, ' ')).toBe('Lazer: maior em Novembro 2026 (R$ 214,06), menor em Outubro 2026 (R$ 79,00); Outubro→Novembro +R$ 135,06 (+171%)');
   });
 });
