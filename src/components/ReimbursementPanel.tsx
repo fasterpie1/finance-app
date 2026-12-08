@@ -5,7 +5,6 @@ import { usePreferences } from '../i18n';
 import { centsToAmount } from '../services/cardTransactions';
 import {
   getMonthlyReimbursementBalances,
-  getReimbursementBalancesAcrossMonths,
   isValidReimbursementDate,
 } from '../services/reimbursements';
 import { createMonthReimbursementPng, createReimbursementPng, getReimbursementImageSummaryAcrossMonths, getReimbursementImageSummaryForMonth } from '../services/reimbursementImage';
@@ -28,7 +27,7 @@ interface ReceiptWithMonth extends ReimbursementReceipt {
 
 const copy = {
   'pt-BR': {
-    title: 'Acerto de rateios', owed: 'Parte atribuída', received: 'Recebido', remaining: 'Em aberto',
+    title: 'Acerto de rateios', openIn: 'Em aberto em', allPaid: 'Tudo pago', receivedOf: 'Recebido {received} de {owed}', owed: 'Parte atribuída', received: 'Recebido', remaining: 'Em aberto',
     statusReceived: 'Em dia', statusPending: 'Pendente',
     credit: 'Crédito excedente', creditHint: 'O crédito continua no mês de origem e não abate outros meses.',
     register: 'Registrar recebimento', history: 'Histórico', undo: 'Desfazer', receipt: 'Recebimento',
@@ -46,7 +45,7 @@ const copy = {
     noOpenMonths: 'Não há saldo pendente para registrar.',
   },
   en: {
-    title: 'Shared expense settlement', owed: 'Assigned share', received: 'Received', remaining: 'Outstanding',
+    title: 'Shared expense settlement', openIn: 'Outstanding in', allPaid: 'All paid', receivedOf: 'Received {received} of {owed}', owed: 'Assigned share', received: 'Received', remaining: 'Outstanding',
     statusReceived: 'Settled', statusPending: 'Pending',
     credit: 'Excess credit', creditHint: 'Credit stays with its source month and does not offset other months.',
     register: 'Record receipt', history: 'History', undo: 'Undo', receipt: 'Receipt',
@@ -116,8 +115,9 @@ function PersonReimbursementPanel({ personName, periodLabel, months, selectedMon
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState('');
   const [imageNotice, setImageNotice] = useState('');
-  const balance = getReimbursementBalancesAcrossMonths(months)
-    .find((group) => group.name.toLocaleLowerCase() === normalizedName);
+  // O painel mostra só o mês aberto na tela: o que essa pessoa deve nele, sem somar outros meses.
+  const balance = monthlyBalances.find((item) => item.monthId === selectedMonthId);
+  const selectedMonth = months.find((month) => month.id === selectedMonthId);
   const owedCents = balance?.owedCents ?? 0;
   const receivedCents = balance?.receivedCents ?? 0;
   const remainingCents = balance?.remainingCents ?? 0;
@@ -151,11 +151,6 @@ function PersonReimbursementPanel({ personName, periodLabel, months, selectedMon
   const dateError = isValidReimbursementDate(dateDraft) ? '' : text.dateInvalid;
   const nameError = personName.length > 120 ? text.nameInvalid : '';
   const canSave = !amountError && !dateError && !nameError && Boolean(targetBalance);
-  const stats = [
-    { label: text.owed, cents: owedCents },
-    { label: text.received, cents: receivedCents, color: receivedCents > 0 ? 'var(--spending-positive)' : owedCents > 0 ? 'var(--spending-negative)' : undefined },
-    { label: text.remaining, cents: remainingCents, color: remainingCents > 0 ? 'var(--spending-negative)' : owedCents > 0 ? 'var(--spending-positive)' : undefined },
-  ];
 
   const saveImage = (blob: Blob) => {
     const safeName = personName.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -228,28 +223,20 @@ function PersonReimbursementPanel({ personName, periodLabel, months, selectedMon
           </span>
         )}
       </div>
-      <p className="spending-muted" style={{ margin: 0, color: 'var(--spending-muted)', fontSize: 12 }}>{text.hint}</p>
-      <dl className="spending-stats" style={{ ...rowStyle, margin: 0 }}>
-        {stats.map(({ label, cents, color }) => (
-          <div className="spending-stat" key={String(label)} style={{ flex: '1 1 120px', minWidth: 0 }}>
-            <dt style={{ color: 'var(--spending-muted)', fontSize: 12 }}>{label}</dt>
-            <dd style={{ margin: '4px 0 0', fontWeight: 600, overflowWrap: 'anywhere', color }}>{money(cents)}</dd>
-          </div>
-        ))}
-      </dl>
-      {monthlyBalances.length > 0 && (
-        <div>
-          <strong style={{ display: 'block', marginBottom: 8, fontSize: 12 }}>{text.monthBreakdown}</strong>
-          <ul className="spending-list" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {monthlyBalances.map((item) => (
-              <li key={item.monthId} style={{ ...rowStyle, justifyContent: 'space-between', fontSize: 12 }}>
-                <span style={{ color: 'var(--spending-muted)' }}>{formatMonthFull(item.monthName, item.year, locale)}</span>
-                <span>{item.remainingCents > 0 ? `${text.remaining}: ${money(item.remainingCents)}` : `${text.credit}: ${money(item.creditCents)}`}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div className="spending-reimbursement-month" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <span style={{ color: 'var(--spending-muted)', fontSize: 12 }}>
+          {text.openIn} {selectedMonth ? formatMonthFull(selectedMonth.name, selectedMonth.year, locale) : ''}
+        </span>
+        <strong style={{ fontSize: 28, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere',
+          color: remainingCents > 0 ? 'var(--spending-text)' : owedCents > 0 ? 'var(--spending-positive)' : 'var(--spending-muted)' }}>
+          {remainingCents > 0 || owedCents === 0 ? money(remainingCents) : text.allPaid}
+        </strong>
+        {receivedCents > 0 && (
+          <span style={{ color: 'var(--spending-muted)', fontSize: 12 }}>
+            {text.receivedOf.replace('{received}', money(receivedCents)).replace('{owed}', money(owedCents))}
+          </span>
+        )}
+      </div>
       {creditCents > 0 && (
         <div className="spending-credit" style={{ color: 'var(--spending-positive)' }}>
           <strong>{text.credit}: {money(creditCents)}</strong>
