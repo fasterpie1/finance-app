@@ -53,7 +53,8 @@ describe('ferramentas da IA', () => {
     const [result] = runAssistantTools([{ name: 'gastos_por_categoria', args: { meses: ['Outubro 2026', 'Novembro 2026'], fonte: 'cartao' } }], universe, today);
     const text = plain(result.data);
     expect(text).toContain('"categoria":"Lazer","Outubro 2026":"R$ 79,00","Novembro 2026":"R$ 214,06"');
-    expect(text).toContain('"diferenca":"+R$ 135,06"');
+    expect(text).toContain('"diferenca":"+R$ 135,06 (+171%)"');
+    expect(text).toContain('"diferenca":"igual","maior_mes":"igual em todos os meses"');
   });
 
   it('lista só os lançamentos meus, sem a parte da Ana', () => {
@@ -150,5 +151,23 @@ describe('recusa de função nativa', () => {
     }, today);
     expect(calls).toBe(2);
     expect(outcome).toEqual({ kind: 'text', text: 'Oi! Posso ajudar com seus gastos.' });
+  });
+});
+
+describe('comparações prontas e busca por palavra', () => {
+  it('três meses: maior mês, menor mês e variação de um para o outro', () => {
+    const [result] = runAssistantTools([{ name: 'gastos_por_categoria', args: { meses: ['Outubro 2026', 'Novembro 2026', 'Dezembro 2026'], categoria: 'Lazer' } }], universe, today);
+    const text = plain(result.data);
+    expect(text).toContain('"maior_mes":"Novembro 2026 (R$ 214,06)"');
+    expect(text).toContain('Outubro 2026 → Novembro 2026: +R$ 135,06 (+171%)');
+  });
+  it('"Apple TV" acha a conta fixa Apple TV e qualquer cobrança com "apple"', () => {
+    const [result] = runAssistantTools([{ name: 'historico_estabelecimento', args: { busca: 'Apple TV' } }], { ...universe, selectedMonth: november }, today);
+    expect(plain(result.data)).toContain('Apple TV (R$ 34,90, dia 10)');
+  });
+  it('cor verde/vermelha só em resultado, e sugestões na voz do usuário', () => {
+    const answer = parseStructuredAnswer('{"blocos":[{"tipo":"destaques","itens":[{"rotulo":"Lazer","valor":"R$ 1,00","tom":"bom"},{"rotulo":"Sobra prevista","valor":"R$ 2,00","tom":"bom"}]}],"sugestoes":["Quer que eu mostre mais?","E em outubro?"]}');
+    expect(answer?.blocks[0]).toMatchObject({ itens: [{ tom: 'neutro' }, { tom: 'bom' }] });
+    expect(answer?.suggestions).toEqual(['E em outubro?']);
   });
 });

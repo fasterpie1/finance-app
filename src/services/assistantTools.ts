@@ -72,14 +72,23 @@ function entryDate(entry: SpendingEntry): string {
   return iso ? `${iso[3]}/${iso[2]}` : 'sem data';
 }
 
+const GENERIC_WORDS = new Set(['conta', 'compra', 'compras', 'pagamento', 'mensal', 'assinatura', 'loja']);
+
+function matchesSearch(name: string, search: string, words: string[]): boolean {
+  const target = normalize(name);
+  return target.includes(search) || words.some((word) => target.includes(word));
+}
+
 function filterEntries(entries: SpendingEntry[], universe: AssistantUniverse, args: ToolArgs): SpendingEntry[] {
   const category = typeof args.categoria === 'string' ? normalize(args.categoria) : '';
   const search = typeof args.busca === 'string' ? normalize(args.busca) : '';
+  // "Apple TV" precisa achar "APPLE.COM/BILL": basta uma palavra forte do nome.
+  const words = search.split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !GENERIC_WORDS.has(word));
   const owner = typeof args.dono === 'string' ? normalize(args.dono) : '';
   return entries.filter((entry) => {
     if (entry.isRefund) return false;
     if (category && normalize(entry.category ? universe.categoryLabel(entry.category) : 'sem categoria') !== category) return false;
-    if (search && !normalize(entry.merchant).includes(search)) return false;
+    if (search && !matchesSearch(entry.merchant, search, words)) return false;
     if (owner === 'meu' && entry.owner && entry.owner !== 'ME') return false;
     if (owner === 'compartilhado' && entry.owner !== 'SHARED') return false;
     if (owner === 'terceiro' && entry.owner !== 'THIRD_PARTY') return false;
@@ -138,10 +147,22 @@ function categoryTable(universe: AssistantUniverse, months: BudgetMonth[], src: 
       const row: Record<string, unknown> = { categoria: label };
       months.forEach((month, index) => { row[monthLabel(month)] = money(universe, values[index]); });
       if (months.length === 1) row.bruto = money(universe, grossByCategory.get(label)![0]);
-      if (months.length === 2) {
-        const diff = values[1] - values[0];
-        row.diferenca = `${diff >= 0 ? '+' : '−'}${money(universe, Math.abs(diff))}`;
-        if (values[0] > 0) row.variacao = `${diff >= 0 ? '+' : '−'}${Math.round(Math.abs(diff) / values[0] * 100)}%`;
+      if (months.length >= 2) {
+        // Comparações prontas: o modelo erra "qual mês foi maior" quando tem que comparar sozinho.
+        const step = (from: number, to: number) => {
+          const diff = values[to] - values[from];
+          if (diff === 0) return 'igual';
+          const pct = values[from] > 0 ? ` (${diff >= 0 ? '+' : '−'}${Math.round(Math.abs(diff) / values[from] * 100)}%)` : '';
+          return `${diff >= 0 ? '+' : '−'}${money(universe, Math.abs(diff))}${pct}`;
+        };
+        if (months.length === 2) row.diferenca = step(0, 1);
+        else row.variacoes = months.slice(1).map((month, index) => `${monthLabel(months[index])} → ${monthLabel(month)}: ${step(index, index + 1)}`);
+        const order = values.map((_, index) => index).sort((a, b) => values[b] - values[a]);
+        if (values[order[0]] === values[order[order.length - 1]]) row.maior_mes = 'igual em todos os meses';
+        else {
+          row.maior_mes = `${monthLabel(months[order[0]])} (${money(universe, values[order[0]])})`;
+          row.menor_mes = `${monthLabel(months[order[order.length - 1]])} (${money(universe, values[order[order.length - 1]])})`;
+        }
       }
       return row;
     });
@@ -216,12 +237,13 @@ export const ASSISTANT_TOOLS: Record<string, Tool> = {
       const search = normalize(String(args.busca ?? ''));
       if (search.length < 2) throw new Error('informe parte do nome');
       const months = resolveMonths(universe, { ultimos: 6, ...args }, today);
-      const fixed = universe.selectedMonth.bills.filter((bill) => normalize(bill.name).includes(search)).map((bill) => `${bill.name} (${universe.money(bill.amount)}, dia ${bill.dueDay})`);
+      const words = search.split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !GENERIC_WORDS.has(word));
+      const fixed = universe.selectedMonth.bills.filter((bill) => matchesSearch(bill.name, search, words)).map((bill) => `${bill.name} (${universe.money(bill.amount)}, dia ${bill.dueDay})`);
       return {
         busca: args.busca,
         ja_cadastrado_como_conta_fixa: fixed.length ? fixed : 'não',
         meses: months.map((month) => {
-          const hits = filterEntries(getSpendingEntries(month, 'all', true), universe, { busca: search });
+          const hits = filterEntries(getSpendingEntries(month, 'all', true), universe, { busca: String(args.busca) });
           return {
             mes: monthLabel(month),
             vezes: hits.length,
@@ -329,7 +351,7 @@ export function buildPlannerSystem(universe: AssistantUniverse, today = new Date
     `Categorias: ${universe.categoryNames.join(', ')}.`,
     'Consultas disponíveis:',
     buildToolCatalog(),
-    'Regras: escolha de 1 a 3 consultas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao".',
+    'Regras: escolha de 1 a 3 consultas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao". "Meses fechados" ou "sem contar este mês" = excluir_atual true. Comparar várias categorias = uma consulta gastos_por_categoria sem filtro de categoria.',
     'Se for só cumprimento, agradecimento ou dúvida sobre como usar o app, não use consultas: responda curto em "resposta".',
     'Você não tem funções para chamar: apenas escreva o plano. Retorne só JSON: {"consultas":[{"nome":"...","args":{...}}]} ou {"consultas":[],"resposta":"..."}.',
   ].join('\n');
@@ -390,7 +412,7 @@ export function buildAnswerSystem(): string {
     '{"tipo":"barras","titulo":"...","itens":[{"rotulo":"Lazer","valor":1030.17,"texto":"R$ 1.030,17"}]} (ranking de até 8; valor numérico igual ao texto)',
     '{"tipo":"lista","itens":["..."]}',
     '{"tipo":"aviso","texto":"limitação ou observação curta"}',
-    'Sempre comece com um bloco texto que responde direto e diz o período (ex.: "Em novembro, ..."). Depois, se ajudar: destaques só para 1 a 4 números-chave da pergunta; tabela para qualquer lista de itens (compras, contas, estabelecimentos, meses) com as colunas que os dados trazem; barras para ranking de categorias. Nunca use destaques para listar itens.',
+    'Sempre comece com um bloco texto que responde direto e diz o período (ex.: "Em novembro, ..."). Para dizer qual mês foi maior/menor ou quanto variou, copie maior_mes, menor_mes, diferenca e variacoes; nunca compare valores por conta própria. Depois, se ajudar: destaques só para 1 a 4 números-chave da pergunta; tabela para qualquer lista de itens (compras, contas, estabelecimentos, meses) com as colunas que os dados trazem; barras para ranking de categorias. Nunca use destaques para listar itens.',
     'Tom "bom" só para notícia boa (meta batida, gasto que caiu); "ruim" para alerta; gasto comum é "neutro". Nota de destaque só com informação que está nos resultados. Pergunta simples = 1 ou 2 blocos. Sem markdown de tabela dentro de texto.',
     'Sugestões: perguntas curtas que o USUÁRIO faria a seguir, na voz dele (ex.: "E em outubro?", "Quais compras de lazer?"), nunca perguntas suas para ele.',
   ].join('\n');
@@ -430,7 +452,8 @@ export function parseStructuredAnswer(content: string): StructuredAnswer | null 
     } else if (type === 'destaques' && Array.isArray(block.itens)) {
       const items = block.itens.slice(0, 4).map((entry) => entry as Record<string, unknown>).map((entry) => ({
         rotulo: str(entry.rotulo), valor: str(entry.valor), nota: str(entry.nota) || undefined,
-        tom: (['bom', 'ruim', 'neutro'].includes(str(entry.tom)) ? str(entry.tom) : 'neutro') as 'bom' | 'ruim' | 'neutro',
+        // Cor só para o que é resultado (sobra, meta, economia); gasto alto ou baixo não é verde nem vermelho.
+        tom: (/sobra|meta|guard|econom|folga|saldo|diferen|varia/i.test(str(entry.rotulo)) && ['bom', 'ruim'].includes(str(entry.tom)) ? str(entry.tom) : 'neutro') as 'bom' | 'ruim' | 'neutro',
       })).filter((entry) => entry.rotulo && entry.valor);
       if (items.length) blocks.push({ tipo: 'destaques', itens: items });
     } else if (type === 'tabela' && Array.isArray(block.colunas) && Array.isArray(block.linhas)) {
@@ -448,7 +471,10 @@ export function parseStructuredAnswer(content: string): StructuredAnswer | null 
     }
   }
   if (blocks.length === 0) return null;
-  const suggestions = Array.isArray(record.sugestoes) ? record.sugestoes.slice(0, 2).map(str).filter((text) => text && text.length <= 80) : [];
+  // Sugestão é uma pergunta que o usuário toca para enviar; "Quer que eu...?" não serve como pergunta dele.
+  const suggestions = Array.isArray(record.sugestoes)
+    ? record.sugestoes.map(str).filter((text) => text && text.length <= 80 && !/^(gostaria|quer|deseja|precisa|posso|voc[eê])\b/i.test(text)).slice(0, 2)
+    : [];
   return { blocks, suggestions };
 }
 
