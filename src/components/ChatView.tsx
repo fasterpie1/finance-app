@@ -378,8 +378,9 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
       setMessages([...history, { role: 'assistant' as const, content: command.response ?? outcome.summary[0] ?? '' }].slice(-MAX_STORED_MESSAGES));
       return;
     }
-    const requestIntents = quickPurchase ? ['action'] : classifyAssistantIntents(msg, universe, Boolean(image));
-    const structured = requestIntents.includes('action') || requestIntents.includes('calendar');
+    let requestIntents = quickPurchase ? ['action'] : classifyAssistantIntents(msg, universe, Boolean(image));
+    // `let`: a IA de consulta pode perceber que é um pedido de mudança e devolver para o fluxo de ações.
+    let structured = requestIntents.includes('action') || requestIntents.includes('calendar');
     if (Date.now() < retryUntilRef.current) return;
     const requestId = ++requestRef.current;
     inFlightRef.current = true;
@@ -427,14 +428,14 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
         ? buildAssistantHistory(storedHistory)
         : currentMessage ? [{ role: currentMessage.role as 'user' | 'assistant', content: currentMessage.content }] : [];
       const contextQuestion = historyMessages.filter((message) => message.role === 'user').map((message) => message.content).join('\n') || msg;
-      const intents = classifyAssistantIntents(contextQuestion, universe, Boolean(image))
+      let intents = classifyAssistantIntents(contextQuestion, universe, Boolean(image))
         .filter((intent) => structured || (intent !== 'action' && intent !== 'calendar'));
       const paymentSource = resolveAssistantPaymentSource(contextQuestion);
       const paymentScope = !structured && intents.includes('comparison') && intents.includes('category') && paymentSource !== 'all'
         ? `Origem atual da consulta: somente ${paymentSource === 'debit_pix' ? 'Débito/Pix' : 'crédito'}. Use exclusivamente os totais desta origem no contexto atual, inclusive ao apresentar listas ou tabelas; não retome a origem de perguntas ou respostas anteriores.`
         : '';
       const detailMonth = resolveAssistantQuestionMonth(universe, contextQuestion);
-      const includeDetails = requestIntents.includes('action')
+      let includeDetails = requestIntents.includes('action')
         || /\b(detalh\w*|estabelec\w*|lan[cç]amentos|registros|datas?|quando|qual dia|quem|quais compras|which purchases|merchant)\b/i.test(contextQuestion)
         || (/\blist\w*\b/i.test(contextQuestion) && !intents.includes('comparison'));
       const requestFor = (month: BudgetMonth, withCalendar: boolean, detailed: boolean, turnMessages: Parameters<typeof buildAssistantChatRequest>[1]) => {
@@ -507,7 +508,13 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
             .filter((message): message is { role: 'user' | 'assistant'; content: string } => message.role === 'user' || message.role === 'assistant');
           const outcome = await answerWithTools(universe, toolHistory, sendMeasured);
           if (requestId !== requestRef.current) return;
-          if (outcome) {
+          if (outcome?.kind === 'action') {
+            // Pedido de mudança que escapou das palavras-chave: segue como ação, com confirmação.
+            structured = true;
+            requestIntents = [...requestIntents, 'action'];
+            intents = [...intents, 'action'];
+            includeDetails = true;
+          } else if (outcome) {
             setMessages((prev) => [...prev, outcome.kind === 'answer'
               ? { role: 'assistant' as const, content: blocksToText(outcome.answer), answer: outcome.answer }
               : { role: 'assistant' as const, content: outcome.text }]);

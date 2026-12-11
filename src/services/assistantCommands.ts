@@ -6,7 +6,7 @@ import {
   type CreditCardTransaction,
   type ExpenseOwner,
 } from '../types';
-import { centsToAmount, getCardCharges, getCardTotalWithPendingBillsCents, getChargeImpactCents } from './cardTransactions';
+import { centsToAmount, getCardCharges, getTransactionDay, getCardTotalWithPendingBillsCents, getChargeImpactCents } from './cardTransactions';
 import { cardInvoiceId, getPaymentCardLabel, resolveBillCardId, resolveInvoiceCardId, type PaymentCard } from './paymentCards';
 import { type AssistantUniverse, monthLabel, resolveMonthRef } from './assistantContext';
 import { type CardMoveTarget, type CreditCardPurchase } from '../store/useDashboard';
@@ -22,6 +22,8 @@ export interface AssistantScope {
   owner?: string;
   merchant?: string;
   day?: number;
+  /** Valor em reais da compra ("a de 77 reais"). */
+  amount?: number;
   withoutCard?: boolean;
   unclassifiedCategory?: boolean;
 }
@@ -47,6 +49,8 @@ export interface AssistantCommand {
   last4?: string;
   label?: string;
   dueDay?: number;
+  /** add_bill: "fixa" (todo mês, mesmo valor) ou "mensal" (todo mês, valor muda). */
+  billType?: string;
 }
 
 export type TransactionPatch = Partial<Pick<CreditCardTransaction, 'category' | 'owner' | 'thirdPartyName' | 'personalAmountCents'>>;
@@ -62,6 +66,9 @@ export interface AssistantCommandHost {
   createCard: (bank: string, last4: string) => PaymentCard | undefined;
   findCategory: (label: string) => CategoryId | undefined;
   createCategory: (label: string) => CategoryId | undefined;
+  /** Apaga lançamentos do cartão e contas do mês aberto. */
+  removeEntries: (transactionIds: string[], billIds: string[]) => void;
+  addBill: (bill: Omit<Bill, 'id'>) => void;
 }
 
 /** `apply` devolve a frase que o chat mostra depois de aplicar. */
@@ -172,9 +179,11 @@ function matchesScope(data: MonthData, cards: PaymentCard[], scope: AssistantSco
     if (owner && transaction.owner !== owner) return false;
     if (merchant && !normalize(transaction.merchant).includes(merchant)) return false;
     if (scope.day) {
-      const day = transaction.date ? Number(transaction.date.slice(-2)) : undefined;
-      if (day !== scope.day) return false;
+      // A data fica como "DD/MM": o dia é o começo, não o fim (antes comparava o mês).
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(transaction.date ?? '') ? Number(transaction.date!.slice(-2)) : getTransactionDay(transaction.date);
+      if (day !== Number(scope.day)) return false;
     }
+    if (scope.amount !== undefined && Math.round(Number(scope.amount) * 100) !== transaction.amountCents) return false;
     return true;
   };
 }
@@ -208,6 +217,7 @@ function describeScope(scope: AssistantScope | undefined): string {
   if (scope.owner) parts.push(scope.owner);
   if (scope.merchant) parts.push(`"${scope.merchant}"`);
   if (scope.day) parts.push(`dia ${scope.day}`);
+  if (scope.amount !== undefined) parts.push(`de R$ ${Number(scope.amount).toFixed(2).replace('.', ',')}`);
   return parts.length > 0 ? parts.join(', ') : 'todos os lançamentos do cartão';
 }
 
@@ -302,6 +312,76 @@ function planAddPurchase(command: AssistantCommand, host: AssistantCommandHost, 
   };
 }
 
+const MAX_DELETE = 10;
+
+/**
+ * Apagar compra: o escopo precisa dizer QUAL compra (nome, dia ou valor) — nunca apaga a fatura
+ * inteira por engano. Procura nos lançamentos do cartão e nas compras/contas lançadas à mão.
+ */
+function planDeletePurchase(command: AssistantCommand, host: AssistantCommandHost, data: MonthData): AssistantOutcome {
+  const { universe } = host;
+  const scope: AssistantScope = { ...(command.scope ?? {}) };
+  if (!scope.merchant && command.name) scope.merchant = command.name;
+  if (scope.amount === undefined && typeof command.amount === 'number') scope.amount = command.amount;
+  if (!scope.day && command.day) scope.day = command.day;
+  if (!scope.merchant && !scope.day && scope.amount === undefined) {
+    return answer('Qual compra devo apagar? Diga o nome do estabelecimento (e, se tiver mais de uma, o dia ou o valor).');
+  }
+  const transactions = data.transactions.filter(matchesScope(data, universe.cards, scope, universe));
+  const wanted = scope.merchant ? normalize(scope.merchant) : '';
+  const bills = data.month.bills.filter((bill) => (!wanted || normalize(bill.name).includes(wanted))
+    && (scope.amount === undefined || Math.round(bill.amount * 100) === Math.round(Number(scope.amount) * 100))
+    && (!scope.day || bill.dueDay === Number(scope.day))
+    && Boolean(wanted || scope.amount !== undefined));
+  const total = transactions.length + bills.length;
+  if (total === 0) return answer(`Não achei nada em ${monthLabel(data.month)} que corresponda a ${describeScope(scope)}.`);
+  if (total > MAX_DELETE) return answer(`Achei ${total} lançamentos para ${describeScope(scope)}. Diga o dia ou o valor para eu apagar só o certo.`);
+  const lines = [
+    ...transactions.map((transaction) => `${transaction.merchant} — ${universe.money(centsToAmount(transaction.amountCents))}${transaction.date ? ` · ${transaction.date}` : ''}${(transaction.installmentTotal ?? 1) > 1 ? ` · parcela ${transaction.installmentCurrent}/${transaction.installmentTotal}` : ''}`),
+    ...bills.map((bill) => `${bill.name} — ${universe.money(bill.amount)} · dia ${bill.dueDay} (conta)`),
+  ];
+  const cents = transactions.reduce((sum, transaction) => sum + getChargeImpactCents(transaction), 0) + bills.reduce((sum, bill) => sum + Math.round(bill.amount * 100), 0);
+  return {
+    kind: 'plan',
+    summary: [`Apagar ${total} ${total > 1 ? 'itens' : 'item'} de ${monthLabel(data.month)} — ${universe.money(centsToAmount(cents))}`, ...lines.slice(0, 6), ...(lines.length > 6 ? [`e mais ${lines.length - 6}`] : [])],
+    apply: () => {
+      host.removeEntries(transactions.map((transaction) => transaction.id), bills.map((bill) => bill.id));
+      return `Apagado: ${lines.length === 1 ? lines[0] : `${total} itens (${universe.money(centsToAmount(cents))})`}.`;
+    },
+  };
+}
+
+/** Conta fixa ou mensal (aluguel, academia, internet): entra no mês aberto e segue nos próximos. */
+function planAddBill(command: AssistantCommand, host: AssistantCommandHost, data: MonthData): AssistantOutcome {
+  const { universe } = host;
+  const name = (command.name ?? command.billName ?? '').trim();
+  if (!name) return answer('Qual é o nome da conta? (ex.: Academia, Aluguel, Internet)');
+  const amount = Number(command.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return answer(`Qual o valor da conta ${name}?`);
+  const dueDay = Math.round(Number(command.dueDay ?? command.day));
+  if (!dueDay || dueDay < 1 || dueDay > 31) return answer(`Em que dia do mês vence ${name}?`);
+  const category = categoryTarget(command.category, host);
+  if (category.error) return answer(`Em qual categoria fica ${name}? (ex.: ${universe.categoryNames.slice(0, 4).join(', ')})`);
+  const type = normalize(command.billType ?? '') === 'mensal' ? 'mensal' : 'fixa';
+  const onCard = command.paymentMethod === 'credito';
+  const existing = data.month.bills.find((bill) => normalize(bill.name) === normalize(name));
+  return {
+    kind: 'plan',
+    summary: [
+      `Cadastrar conta ${type === 'fixa' ? 'fixa' : 'mensal'}: ${name} — ${universe.money(amount)}, todo dia ${dueDay}`,
+      `Categoria: ${category.id ? universe.categoryLabel(category.id) : `nova categoria "${category.needsCreate}"`}`,
+      `Começa em ${monthLabel(data.month)}${onCard ? ' · cobrada no cartão' : ''}`,
+      ...(existing ? [`Atenção: já existe "${existing.name}" (${universe.money(existing.amount)}) neste mês.`] : []),
+    ],
+    apply: () => {
+      const categoryId = category.id ?? (category.needsCreate ? host.createCategory(category.needsCreate) : undefined);
+      if (!categoryId) return 'Não consegui cadastrar essa categoria.';
+      host.addBill({ name, amount, dueDay, category: categoryId, type, isPaid: false, month: data.month.name, note: '', isOnCreditCard: onCard || undefined });
+      return `Conta ${type} cadastrada: ${name} — ${universe.money(amount)}, todo dia ${dueDay}.`;
+    },
+  };
+}
+
 export function planAssistantCommand(command: AssistantCommand, host: AssistantCommandHost): AssistantOutcome {
   const { universe } = host;
   const action = (command.action ?? 'none').trim();
@@ -342,6 +422,8 @@ export function planAssistantCommand(command: AssistantCommand, host: AssistantC
   const data = editable.data;
 
   if (action === 'add_purchase') return planAddPurchase(command, host, data);
+  if (action === 'delete_purchase') return planDeletePurchase(command, host, data);
+  if (action === 'add_bill') return planAddBill(command, host, data);
 
   if (action === 'assign_card' || action === 'set_category' || action === 'set_owner') {
     const scope = command.scope ?? {};

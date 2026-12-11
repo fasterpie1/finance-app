@@ -58,7 +58,7 @@ interface Call {
 }
 
 function hostOf(context: AssistantUniverse = universe) {
-  const calls: Record<string, Call[]> = { patch: [], move: [], add: [], pay: [], unpay: [], createCard: [], createCategory: [] };
+  const calls: Record<string, Call[]> = { patch: [], move: [], add: [], pay: [], unpay: [], createCard: [], createCategory: [], remove: [], addBill: [] };
   const host: AssistantCommandHost = {
     universe: context,
     patchTransactions: (ids, patch) => { calls.patch.push({ ids, patch }); },
@@ -78,6 +78,8 @@ function hostOf(context: AssistantUniverse = universe) {
       calls.createCategory.push({ ids: [], label });
       return `cat_${label.toLowerCase()}` as CategoryId;
     },
+    removeEntries: (transactionIds, billIds) => { calls.remove.push({ ids: transactionIds, billIds }); },
+    addBill: (bill) => { calls.addBill.push({ ids: [], label: `${bill.name}|${bill.amount}|${bill.dueDay}|${bill.category}|${bill.type}` }); },
   };
   return { host, calls };
 }
@@ -290,5 +292,41 @@ describe('nomes ditos no chat', () => {
     expect(findCategoryId('saude', options)).toBe('saude');
     expect(findCategoryId('  SAÚDE ', options)).toBe('saude');
     expect(findCategoryId('Mercado', options)).toBeUndefined();
+  });
+});
+
+describe('apagar compra e cadastrar conta pelo chat', () => {
+  it('apaga só a compra pedida, e só depois de aplicar', () => {
+    const { host, calls } = hostOf();
+    const outcome = planAssistantCommand({ action: 'delete_purchase', scope: { merchant: 'posto shell' } }, host);
+    expect(outcome.kind).toBe('plan');
+    expect(calls.remove).toHaveLength(0);
+    if (outcome.kind === 'plan') {
+      expect(outcome.summary.join(' ')).toContain('Posto Shell');
+      outcome.apply();
+    }
+    expect(calls.remove[0]).toEqual({ ids: ['tx_legado_a'], billIds: [] });
+  });
+
+  it('sem dizer qual compra, pergunta em vez de apagar tudo', () => {
+    const { host } = hostOf();
+    expect(planAssistantCommand({ action: 'delete_purchase' }, host).kind).toBe('answer');
+  });
+
+  it('filtra por dia e valor', () => {
+    const { host } = hostOf();
+    const byDay = planAssistantCommand({ action: 'delete_purchase', scope: { day: 7 } }, host);
+    expect(byDay.kind === 'plan' && byDay.summary.join(' ')).toContain('Farmácia');
+    const byAmount = planAssistantCommand({ action: 'delete_purchase', scope: { amount: 34 } }, host);
+    expect(byAmount.kind === 'plan' && byAmount.summary.join(' ')).toContain('Uber');
+  });
+
+  it('cadastra conta fixa com nome, valor, dia e categoria; pergunta o que faltar', () => {
+    const { host, calls } = hostOf();
+    expect(planAssistantCommand({ action: 'add_bill', name: 'Academia', amount: 99 }, host).kind).toBe('answer');
+    const outcome = planAssistantCommand({ action: 'add_bill', name: 'Academia', amount: 99, dueDay: 10, category: 'Saúde', billType: 'fixa' }, host);
+    expect(outcome.kind).toBe('plan');
+    if (outcome.kind === 'plan') outcome.apply();
+    expect(calls.addBill[0].label).toBe('Academia|99|10|saude|fixa');
   });
 });

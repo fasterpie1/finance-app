@@ -35,7 +35,9 @@ export function buildAnswerRequest(results: string, history: ToolChatMessage[]):
 
 export type ToolChatOutcome =
   | { kind: 'answer'; answer: StructuredAnswer }
-  | { kind: 'text'; text: string };
+  | { kind: 'text'; text: string }
+  /** O pedido é de mudança: o chat segue pelo fluxo de ações, com confirmação. */
+  | { kind: 'action' };
 
 /**
  * Pergunta → plano (quais consultas) → app executa → resposta em blocos (texto, destaques,
@@ -56,6 +58,7 @@ export async function answerWithTools(
   };
   const plan = parsePlannerOutput(await sendOnceMore(buildPlannerRequest(universe, history, today)));
   if (!plan) return null;
+  if (plan.action) return { kind: 'action' };
   if (plan.calls.length === 0) return plan.reply ? { kind: 'text', text: plan.reply } : null;
   // Regras que não dependem do modelo lembrar: "meses fechados" sempre tira o mês em andamento.
   const question = [...history].reverse().find((message) => message.role === 'user')?.content ?? '';

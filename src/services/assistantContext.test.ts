@@ -768,3 +768,13 @@ describe('buildAssistantDataSection sem detalhes', () => {
     for (const item of detail.bills) expect(compact).not.toContain(item.name);
   });
 });
+
+describe('pedidos de mudança em linguagem do dia a dia', () => {
+  it('apagar, tirar, cadastrar e colocar viram ação', () => {
+    const month = { id: 'm', name: 'Dezembro', year: 2026, income: 0, bills: [] } as BudgetMonth;
+    const universe = universeOf(month, [month]);
+    ['Apaga a compra Loja Teste da fatura', 'Tira o Uber de ontem', 'Cadastra uma conta fixa de academia', 'Coloca a Netflix como assinatura', 'deleta a compra de 77 reais']
+      .forEach((question) => expect(classifyAssistantIntents(question, universe)).toContain('action'));
+    expect(classifyAssistantIntents('Quanto gastei em dezembro?', universe)).not.toContain('action');
+  });
+});

@@ -714,6 +714,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
       const result = addCategory(label);
       return result.ok ? result.category.id : undefined;
     },
+    removeEntries: db.removeEntries,
+    addBill: (bill) => db.addBill({ ...bill, id: '' }),
   };
   const handleAssistantCommand = (command: AssistantCommand) => planAssistantCommand(command, assistantHost);
 

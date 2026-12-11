@@ -5,6 +5,12 @@ const HEADING_PATTERN = /^#{1,6}\s+/;
 const BULLET_PATTERN = /^\s*[-*•]\s+/;
 const ORDERED_PATTERN = /^\s*\d+[.)]\s+/;
 const RULE_PATTERN = /^\s*[-*_]{3,}\s*$/;
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+function tableCells(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
 
 function renderInline(text: string): React.ReactNode[] {
   return text.split(INLINE_PATTERN).filter((part) => part.length > 0).map((part, index) => {
@@ -30,6 +36,25 @@ export const MarkdownLite: React.FC<{ text: string }> = ({ text }) => {
   const blocks: React.ReactNode[] = [];
   let paragraph: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
+  let table: string[][] = [];
+
+  // Tabela em markdown ("| Categoria | Valor |"): vira tabela de verdade, com rolagem lateral,
+  // em vez de virar um parágrafo cheio de barras.
+  const flushTable = () => {
+    if (table.length === 0) return;
+    const [head, ...rows] = table;
+    blocks.push(
+      <figure key={`t${blocks.length}`} className="ai-block-table chat-md-table">
+        <div className="ai-table-scroll">
+          <table>
+            <thead><tr>{head.map((cell, index) => <th key={index}>{renderInline(cell)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}>{head.map((_, cellIndex) => <td key={cellIndex}>{renderInline(row[cellIndex] ?? '')}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      </figure>,
+    );
+    table = [];
+  };
 
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
@@ -50,6 +75,13 @@ export const MarkdownLite: React.FC<{ text: string }> = ({ text }) => {
 
   lines.forEach((rawLine) => {
     const line = rawLine.trimEnd();
+    if (TABLE_ROW.test(line)) {
+      flushList();
+      flushParagraph();
+      if (!TABLE_SEPARATOR.test(line)) table.push(tableCells(line));
+      return;
+    }
+    flushTable();
     if (line.trim() === '') {
       flushList();
       flushParagraph();
@@ -83,6 +115,7 @@ export const MarkdownLite: React.FC<{ text: string }> = ({ text }) => {
     paragraph.push(line.trim());
   });
 
+  flushTable();
   flushList();
   flushParagraph();
 

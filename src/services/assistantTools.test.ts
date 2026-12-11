@@ -194,3 +194,10 @@ describe('regras fixas no fluxo', () => {
     expect(parseStructuredAnswer('{"blocos":[{"tipo":"texto","texto":"a"}],"sugestoes":["Quais outras categorias você quer analisar?","E em outubro?"]}')?.suggestions).toEqual(['E em outubro?']);
   });
 });
+
+describe('pedido de mudança no planejador', () => {
+  it('"acao": true devolve o pedido para o fluxo de ações', async () => {
+    const { parsePlannerOutput } = await import('./assistantTools');
+    expect(parsePlannerOutput('{"consultas":[],"acao":true}')).toEqual({ calls: [], action: true });
+  });
+});

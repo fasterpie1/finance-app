@@ -359,12 +359,14 @@ export function buildPlannerSystem(universe: AssistantUniverse, today = new Date
     'Consultas disponíveis:',
     buildToolCatalog(),
     'Regras: escolha de 1 a 3 consultas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao". "Meses fechados" ou "sem contar este mês" = excluir_atual true. Comparar categorias = UMA consulta gastos_por_categoria com "categorias": [...].',
-    'Se for só cumprimento, agradecimento ou dúvida sobre como usar o app, não use consultas: responda curto em "resposta".',
+    'Se for só cumprimento ou agradecimento, não use consultas: responda curto em "resposta". Nunca descreva telas, menus ou botões do app.',
+    'Se o usuário pedir para MUDAR algo (apagar, lançar, cadastrar, mover, marcar como paga, trocar categoria ou dono), não planeje consultas: retorne {"consultas":[],"acao":true}.',
+    'Análise, diagnóstico ou "onde economizar": use resumo_mes do mês pedido + gastos_por_categoria comparando com os meses anteriores (+ candidatos_a_conta_fixa se falar de assinaturas ou gastos repetidos).',
     'Você não tem funções para chamar: apenas escreva o plano. Retorne só JSON: {"consultas":[{"nome":"...","args":{...}}]} ou {"consultas":[],"resposta":"..."}.',
   ].join('\n');
 }
 
-export function parsePlannerOutput(content: string): { calls: ToolCall[]; reply?: string } | null {
+export function parsePlannerOutput(content: string): { calls: ToolCall[]; reply?: string; action?: boolean } | null {
   let parsed: unknown;
   try { parsed = JSON.parse(content); } catch {
     const match = content.match(/\{[\s\S]*\}/);
@@ -379,6 +381,7 @@ export function parsePlannerOutput(content: string): { calls: ToolCall[]; reply?
     .map((item) => ({ name: String(item.nome ?? item.name ?? ''), args: (item.args && typeof item.args === 'object' ? item.args : {}) as ToolArgs }))
     .filter((call) => call.name in ASSISTANT_TOOLS);
   const reply = typeof record.resposta === 'string' ? record.resposta : typeof record.response === 'string' ? record.response : undefined;
+  if (record.acao === true) return { calls: [], action: true };
   if (calls.length === 0 && !reply) return null;
   return { calls, reply };
 }
@@ -411,7 +414,7 @@ export function buildAnswerSystem(): string {
     '"Minha parte" é o que o usuário paga; "bruto" inclui a parte de outras pessoas. Priorize minha parte e diga quando citar bruto.',
     'Mês "em andamento" é parcial; mês "fechado" está completo — nunca chame um mês fechado de parcial.',
     'Meta de guardar: se meta_ja_atingida for true, diga que a meta já foi batida. Senão, "vou conseguir?" se responde por sobra_prevista_cobre_a_meta, deixando claro que é previsão.',
-    'Se um resultado tiver erro ou vier vazio, diga isso em uma frase e sugira o que o usuário pode fazer. Nunca diga que não tem acesso a outros meses: o app consulta qualquer mês cadastrado.',
+    'Nunca descreva telas, menus ou botões do app nem diga que não pode alterar dados: pelo chat o app apaga, lança e cadastra quando o usuário pede. Se um resultado tiver erro ou vier vazio, diga isso em uma frase e sugira o que o usuário pode fazer. Nunca diga que não tem acesso a outros meses: o app consulta qualquer mês cadastrado.',
     'Você não tem funções para chamar. Formato: retorne só JSON {"blocos":[...],"sugestoes":["até 2 perguntas"]}. Blocos possíveis:',
     '{"tipo":"texto","texto":"1 a 3 frases; **negrito** para o número principal"}',
     '{"tipo":"destaques","itens":[{"rotulo":"Sobra prevista","valor":"R$ 5.667,21","nota":"novembro","tom":"bom"|"ruim"|"neutro"}]} (2 a 4 itens)',

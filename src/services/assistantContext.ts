@@ -64,7 +64,7 @@ export function classifyAssistantIntents(question: string, universe: AssistantUn
   if (/\b(parcel\w*|installment\w*|comprometid\w*)\b/.test(value)) intents.add('installments');
   if ((/\b(?:ultimos|ultimas|last)\s+(?:\d{1,2}|dois|duas|tres|quatro|cinco|seis|doze|two|three|six|twelve)\b/.test(value) && /\b(?:meses|months)\b/.test(value))
     || /\b(?:tirando|exceto|excluindo|except|excluding)\b/.test(value)) intents.add('period');
-  const actionWords = /\b(crie|criar|adicion(?:e|a|ar|em)|lanc(?:e|a|ar|em)|registr(?:e|a|ar|em)|alter(?:e|a|ar|em)|mud(?:e|a|ar|em)|marqu(?:e|em)|marcar|pagu(?:e|em)|pagar|remov(?:a|er|am)|exclu(?:a|ir|am)|mov(?:a|er|am)|atribu(?:a|ir|am)|categorize|categorizar|create|add|update|delete)\b/g;
+  const actionWords = /\b(crie|criar|adicion(?:e|a|ar|em)|lanc(?:e|a|ar|em)|registr(?:e|a|ar|em)|alter(?:e|a|ar|em)|mud(?:e|a|ar|em)|marqu(?:e|em)|marcar|pagu(?:e|em)|pagar|remov(?:a|er|am)|exclu(?:a|ir|am)|apag(?:a|ue|ar|uem)|delet(?:a|e|ar)|tir(?:a|e|ar|em)|cancel(?:a|e|ar)|cadastr(?:e|a|ar|em)|coloqu(?:e|em)|coloc(?:a|ar|am)|inclu(?:a|ir|am)|mov(?:a|er|am)|atribu(?:a|ir|am)|categorize|categorizar|create|add|update|delete)\b/g;
   if ([...value.matchAll(actionWords)].some((match) => !/\b(nao|nunca|sem|not|don't|do not)(?:\s+\w+){0,3}\s*$/.test(value.slice(0, match.index)))) intents.add('action');
   if (/\b(o que voce consegue fazer|o que posso fazer|como funciona|what can you do)\b/.test(value)) intents.add('app_help');
   if (intents.size === 0) intents.add('general');
@@ -766,8 +766,9 @@ export function buildProtocolSection(universe: AssistantUniverse, intents: Assis
   if (active.has('cashflow')) lines.push('Fluxo de caixa: o app não fornece saldo inicial bancário; liste entradas/contas conhecidas e não afirme saldo projetado sem base.');
   if (active.has('invoice')) lines.push('Faturas/imagens: extraia só campos legíveis, não duplique itens e não execute alterações a partir da imagem sem pedido explícito.');
   if (active.has('action')) {
-    lines.push('Ações aceitas: add_purchase, assign_card, set_category, set_owner, mark_paid, mark_unpaid, create_card e create_category. Use os campos e escopo declarativos; o app seleciona as transações e pede confirmação.');
-    lines.push('Para ações, explique em response o plano. Em scope, use categoria, cartão, dono, estabelecimento, dia, withoutCard ou unclassifiedCategory; não invente IDs.');
+    lines.push('Ações aceitas: add_purchase, delete_purchase, add_bill, assign_card, set_category, set_owner, mark_paid, mark_unpaid, create_card e create_category. Use os campos e escopo declarativos; o app seleciona as transações e pede confirmação.');
+    lines.push('delete_purchase apaga compra/lançamento do mês aberto: {"action":"delete_purchase","scope":{"merchant":"nome","day":5,"amount":77},"response":"..."}; informe ao menos merchant, day ou amount. add_bill cadastra conta fixa ou mensal: {"action":"add_bill","name":"Academia","amount":99,"dueDay":10,"category":"Saúde","billType":"fixa"|"mensal","paymentMethod":"credito" só se for no cartão}; se faltar nome, valor, dia ou categoria, use action none e pergunte só o que falta.');
+    lines.push('Para ações, explique em response o plano. Em scope, use category, card, owner, merchant, day, amount, withoutCard ou unclassifiedCategory; não invente IDs.');
     lines.push('Para add_purchase, informe name, amount, category e paymentMethod ("credito" ou "debito_pix"); informe card apenas para crédito. Se faltar algum campo obrigatório, use action "none" e pergunte somente o que falta. Considere todas as mensagens anteriores da conversa para completar as respostas.');
     lines.push(buildCardsSection(universe));
     lines.push(buildCategoryNamesSection(universe.categoryNames));

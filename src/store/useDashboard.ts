@@ -615,6 +615,22 @@ export function useDashboard(userId: string | null = null) {
     [selectedMonthId]
   );
 
+  /** Apaga do mês aberto lançamentos do cartão e contas de uma vez (pedido feito pela IA). */
+  const removeEntries = useCallback((transactionIds: string[], billIds: string[]) => {
+    const txIds = new Set(transactionIds);
+    const bIds = new Set(billIds);
+    if (txIds.size === 0 && bIds.size === 0) return;
+    setMonths((prev) => prev.map((m) => (
+      m.id === selectedMonthId
+        ? {
+          ...m,
+          bills: m.bills.filter((b) => !bIds.has(b.id)),
+          creditCardInvoices: (m.creditCardInvoices ?? []).map((invoice) => ({ ...invoice, transactions: invoice.transactions.filter((tx) => !txIds.has(tx.id)) })),
+        }
+        : m
+    )));
+  }, [selectedMonthId]);
+
   const deleteBill = useCallback(
     (billId: string) => {
       setMonths((prev) =>
@@ -1324,6 +1340,7 @@ export function useDashboard(userId: string | null = null) {
     undoReimbursement,
     addBill,
     deleteBill,
+    removeEntries,
     togglePaid,
     updateIncome,
     updateIncomeSources,
