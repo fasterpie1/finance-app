@@ -1,4 +1,6 @@
 import { extractWithGroq, type ExtractionResult } from './groq';
+import { suggestCategory } from './merchantCategories';
+import type { CategoryId } from '../types';
 import { parseCsvStatement, parsePdfTransactionFallback, parseExtractedPurchases, parseExtractionKind, VALID_CATEGORIES, type ExtractedPurchase } from './statementParser';
 export { extractStatementTotalCents } from './statementTotals';
 export { parseExtractedPurchases } from './statementParser';
@@ -71,26 +73,42 @@ function mergePurchases(existing: LoosePurchase[], incoming: LoosePurchase[]): L
  */
 async function categorizeWithAi(purchases: LoosePurchase[]): Promise<LoosePurchase[]> {
   const result = purchases.map((purchase) => ({ ...purchase }));
-  const targets = result.map((purchase, index) => ({ purchase, index })).filter(({ purchase }) => purchase.type === 'PURCHASE');
-  for (let start = 0; start < targets.length; start += 60) {
-    const chunk = targets.slice(start, start + 60);
+  const noHistory = new Map<string, CategoryId>();
+  // Só compra e parcela têm categoria; estorno e pagamento ficam de fora.
+  const classifiable = result.filter((purchase) => purchase.type === 'PURCHASE' || purchase.type === 'INSTALLMENT');
+  // 1) Regra fixa por nome ("posto" é transporte, "drogasil" é saúde): sem IA e sem erro.
+  // 2) O resto vai para a IA uma vez por nome, com número na resposta. Antes a resposta era uma
+  //    lista na ordem e, se o modelo pulasse um item, todas as categorias seguintes escorregavam.
+  const pending = new Map<string, LoosePurchase[]>();
+  classifiable.forEach((purchase) => {
+    const fixed = suggestCategory(purchase.name, noHistory);
+    if (fixed && (VALID_CATEGORIES as string[]).includes(fixed)) { purchase.category = fixed as LoosePurchase['category']; return; }
+    const key = purchase.name.trim().toLowerCase();
+    pending.set(key, [...(pending.get(key) ?? []), purchase]);
+  });
+  const names = [...pending.keys()];
+  for (let start = 0; start < names.length; start += 60) {
+    const chunk = names.slice(start, start + 60);
     try {
       const response = await extractOnce({
         model: TEXT_MODEL,
         messages: [
-          { role: 'system', content: `Classifique compras de cartão brasileiras em categorias. Use somente: ${VALID_CATEGORIES.join(', ')}. Responda só JSON {"c":["categoria", ...]} com exatamente um item por compra, na mesma ordem.` },
-          { role: 'user', content: chunk.map(({ purchase }, index) => `${index + 1}. ${purchase.name}`).join('\n') },
+          { role: 'system', content: `Classifique compras de cartão brasileiras em categorias. Use somente: ${VALID_CATEGORIES.join(', ')}. Responda só JSON {"c":{"1":"categoria","2":"categoria", ...}}, usando o número de cada compra como chave. Na dúvida, use compras.` },
+          { role: 'user', content: chunk.map((name, index) => `${index + 1}. ${pending.get(name)?.[0]?.name ?? name}`).join('\n') },
         ],
         response_format: { type: 'json_object' },
         max_tokens: MAX_OUTPUT_TOKENS,
         temperature: 0,
       });
       const match = response.content.match(/\{[\s\S]*\}/);
-      const list = match ? (JSON.parse(match[0]) as { c?: unknown }).c : undefined;
-      if (!Array.isArray(list)) continue;
-      chunk.forEach(({ index }, position) => {
-        const category = String(list[position] ?? '').trim().toLowerCase();
-        if ((VALID_CATEGORIES as string[]).includes(category)) result[index].category = category as LoosePurchase['category'];
+      const parsed = match ? (JSON.parse(match[0]) as { c?: unknown }).c : undefined;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      Object.entries(parsed as Record<string, unknown>).forEach(([key, value]) => {
+        const position = Number.parseInt(key, 10) - 1;
+        const name = chunk[position];
+        const category = String(value ?? '').trim().toLowerCase();
+        if (!name || !(VALID_CATEGORIES as string[]).includes(category)) return;
+        pending.get(name)?.forEach((purchase) => { purchase.category = category as LoosePurchase['category']; });
       });
     } catch {
       // Sem categoria da IA a importação segue: a pessoa ajusta na revisão.

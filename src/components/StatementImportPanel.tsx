@@ -89,7 +89,13 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
   const [checkingKey, setCheckingKey] = useState(!hasCachedKeyStatus);
   const isExpenseMode = kind === 'extrato';
   const selectedCount = items.filter((i) => i.selected).length;
-  const selectedTotal = items.filter((i) => i.selected).reduce((s, i) => s + i.amount, 0);
+  // Estorno desconta e pagamento não entra: antes a soma crua mostrava o "Pagamento recebido"
+  // e os estornos como se fossem compras.
+  const selectedTotal = items.reduce((sum, item) => {
+    if (!item.selected || item.type === 'PAYMENT') return sum;
+    const cents = Math.round(item.amount * 100);
+    return item.type === 'REFUND' ? sum - cents : sum + cents;
+  }, 0) / 100;
   const displayedTotal = !isExpenseMode && statementTotalCents != null ? statementTotalCents / 100 : selectedTotal;
   /** Linhas que batem com algo já lançado e ainda não foram reconhecidas como outra compra. */
   const pendingDuplicates = items.filter((i) => i.duplicateMatch && !i.duplicateConfirmed).length;
@@ -145,14 +151,15 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       setIncomplete(!outcome.complete);
       setKind(outcome.kind);
       // A linha que bate com algo já lançado chega desmarcada e explicada: nada some sozinho.
-      // No extrato, "pagamento de fatura" também chega desmarcado: a fatura já entra pelo print do cartão.
+      // Pagamento ("Pagamento recebido", pagamento de fatura) chega desmarcado: não é compra e
+      // marcado parecia uma compra de milhares de reais na revisão.
       // Cada compra já lançada só "explica" uma linha nova: duas iguais no arquivo e uma só lançada
       // deixam a segunda livre para entrar.
       const alreadyMatched = new Set<string>();
       setItems(extracted.map((p) => {
         const duplicateMatch = findDuplicateTransaction({ ...p, amountCents: Math.round(p.amount * 100) }, existingTransactions.filter((transaction) => !alreadyMatched.has(transaction.id)));
         if (duplicateMatch) alreadyMatched.add(duplicateMatch.transaction.id);
-        return { ...p, id: makeId(), selected: !duplicateMatch && !(outcome.kind === 'extrato' && p.type === 'PAYMENT'), duplicateMatch };
+        return { ...p, id: makeId(), selected: !duplicateMatch && p.type !== 'PAYMENT', duplicateMatch };
       }));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Erro ao processar arquivo';
@@ -411,6 +418,11 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
                         <input inputMode="numeric" pattern="[0-9]*" aria-label={t('transactionDayAria')} placeholder="--" value={getTransactionDay(item.date) ?? ''} onChange={(e) => updateItem(item.id, { date: setTransactionDay(item.date, parseInt(e.target.value) || undefined, getMonthIndex(month)) })} style={{ ...fieldStyle, width: 44, padding: '6px 4px', textAlign: 'center' }} />
                       </div>
                     </div>
+                    {item.type && item.type !== 'PURCHASE' && item.type !== 'INSTALLMENT' && (
+                      <div className={`import-type-badge is-${item.type.toLowerCase()}`} style={{ fontSize: 11, marginBottom: 8, color: item.type === 'REFUND' ? '#4ade80' : '#9aa4b2' }}>
+                        {typeBadgeText(item.type, locale)}
+                      </div>
+                    )}
                     {item.duplicateMatch && !item.duplicateConfirmed && (
                       <div className="cc-dup-warning" style={{ background: '#241a0b', border: '1px solid #5a3b12', borderRadius: 6, padding: '7px 9px', marginBottom: 8, color: '#f59e0b', fontSize: 11 }}>
                         <div style={{ fontWeight: 600, marginBottom: 3 }}>{t('duplicateAlreadyLaunched')}</div>
@@ -562,3 +574,11 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
     </div>
   );
 });
+
+function typeBadgeText(type: string, locale: string): string {
+  const en = locale === 'en';
+  if (type === 'REFUND') return en ? 'Refund · subtracted from the bill' : 'Estorno · desconta da fatura';
+  if (type === 'PAYMENT') return en ? 'Payment of the previous bill · not a purchase' : 'Pagamento da fatura anterior · não é compra';
+  if (type === 'FEE') return en ? 'Fee or charge' : 'Tarifa ou encargo';
+  return en ? 'Other entry' : 'Outro lançamento';
+}

@@ -149,7 +149,7 @@ describe('faturas do Nubank (PDF e CSV) sem compras dobradas', () => {
   it('PDF e CSV da mesma fatura dão os mesmos lançamentos, com a IA só dando categoria', async () => {
     groqCall.mockImplementation(async (request?: { messages?: Array<{ content: string }> }) => {
       const count = String(request?.messages?.[1]?.content ?? '').split('\n').length;
-      return { content: JSON.stringify({ c: Array.from({ length: count }, () => 'lazer') }), truncated: false };
+      return { content: JSON.stringify({ c: Object.fromEntries(Array.from({ length: count }, (_, index) => [String(index + 1), 'lazer'])) }), truncated: false };
     });
     const pdf = await extractPurchasesFromText(NUBANK_PDF, 11);
     const csv = await extractPurchasesFromText(NUBANK_CSV, 11);
@@ -175,5 +175,27 @@ describe('faturas do Nubank (PDF e CSV) sem compras dobradas', () => {
     groqCall.mockResolvedValue({ content: JSON.stringify({ p: [['Leroy Merlin', 221.19, 2, 6, 'casa', 'c', '05/11', '']] }), truncated: false });
     const outcome = await extractPurchasesFromText('05 NOV\n•••• 5190 Leroy Merlin - Parcela 2/6 R$ 221,19', 11);
     expect(outcome.purchases).toHaveLength(1);
+  });
+});
+
+describe('categoria das compras lidas localmente', () => {
+  beforeEach(() => groqCall.mockReset());
+  const CSV = 'date,title,amount\n2026-11-20,Posto de Gasolina Boug,"100,00"\n2026-11-19,Loja Alfa,"10,00"\n2026-11-18,Loja Beta,"20,00"\n2026-11-17,Loja Gama,"30,00"\n2026-11-14,Petz Vila Isabel,"91,77"\n2026-11-13,Raia Drogasil,"39,78"\n2026-11-10,Pagamento recebido,"- 500,00"\n';
+
+  it('regra fixa vem primeiro e a resposta numerada não escorrega quando a IA pula um item', async () => {
+    // A IA "esquece" o item 2: só ele fica sem categoria, os outros não deslizam.
+    groqCall.mockResolvedValue({ content: JSON.stringify({ c: { 1: 'lazer', 3: 'educacao' } }), truncated: false });
+    const result = await extractPurchasesFromText(CSV, 10);
+    const byName = Object.fromEntries(result.purchases.map((item) => [item.name, item]));
+    expect(byName['Posto de Gasolina Boug'].category).toBe('transporte');
+    expect(byName['Petz Vila Isabel'].category).toBe('pet');
+    expect(byName['Raia Drogasil'].category).toBe('saude');
+    expect(byName['Loja Alfa'].category).toBe('lazer');
+    expect(byName['Loja Beta'].category).not.toBe('educacao');
+    expect(byName['Loja Gama'].category).toBe('educacao');
+    expect(byName['Pagamento recebido'].type).toBe('PAYMENT');
+    const prompt = String((groqCall.mock.calls[0] as unknown as [{ messages: Array<{ content: string }> }])[0]?.messages?.[1]?.content);
+    expect(prompt).not.toContain('Posto');
+    expect(prompt.split('\n')).toHaveLength(3);
   });
 });
