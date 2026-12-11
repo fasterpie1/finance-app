@@ -1,5 +1,5 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { getMonthIndex, type CategoryId, type ThirdPartyShare, type ThirdPartySplitMode } from '../types';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { getMonthIndex, type BudgetMonth, type CategoryId, type ThirdPartyShare, type ThirdPartySplitMode } from '../types';
 import { type CreditCardInvoice, type CreditCardTransaction, type ExpenseOwner } from '../types';
 import { describeDuplicateMatch, getTransactionDay, isValidThirdPartyAllocation, isValidThirdPartyNames, setTransactionDay, splitAmountByShares, splitAmountEqually } from '../services/cardTransactions';
 import {
@@ -9,6 +9,7 @@ import {
   extractPurchasesFromText,
 } from '../services/statementImport';
 import { fileToBase64, pdfToText, sniffStatementFile, statementTextFromFile, type StatementFileKind } from '../services/statementFiles';
+import { collectLearningSamples, learnFromSamples } from '../services/importLearning';
 import { findPaymentCard, getPaymentCardLabel, type PaymentCard } from '../services/paymentCards';
 import { extractStatementTotalCents } from '../services/statementTotals';
 import { findDuplicateTransaction } from '../services/transactionDuplicates';
@@ -45,6 +46,8 @@ interface Props {
   month: string;
   year: number;
   existingTransactions: CreditCardTransaction[];
+  /** Todos os meses: o que a pessoa já classificou ensina a categoria das próximas faturas. */
+  learningMonths?: BudgetMonth[];
   /** Cartões desta conta; a lista é preenchida aqui mesmo, na hora de escolher o cartão. */
   paymentCards: PaymentCard[];
   knownThirdPartyNames?: string[];
@@ -68,7 +71,8 @@ const MAX_FILE_SIZE_MB = 20;
  *  cobrança). Esse texto não serve para o usuário final, então vira a mensagem traduzida. */
 const AI_LIMIT_ERROR = /request too large|output tokens per minute|otpm|rate limit|tokens per minute|try again in|upgrade to dev tier|service tier/i;
 
-export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props>(({ onImport, onImportExpenses, onLaunched, userId, month, year, existingTransactions, paymentCards, knownThirdPartyNames = [] }, ref) => {
+export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props>(({ onImport, onImportExpenses, onLaunched, userId, month, year, existingTransactions, learningMonths, paymentCards, knownThirdPartyNames = [] }, ref) => {
+  const learned = useMemo(() => learnFromSamples(collectLearningSamples(learningMonths ?? [])), [learningMonths]);
   const { locale, formatMoney, parseAmount, t } = usePreferences();
   const fileRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
@@ -136,13 +140,13 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       const outcome = detected.kind === 'image'
         ? await (async () => {
           const { base64, mimeType } = await fileToBase64(file, detected.mimeType);
-          return extractPurchasesFromImage(base64, mimeType, getMonthIndex(month));
+          return extractPurchasesFromImage(base64, mimeType, getMonthIndex(month), { learned });
         })()
         : await (async () => {
           // CSV já chega como texto: mesmo leitor do PDF, sem o peso do parser de PDF.
           const text = detected.kind === 'pdf' ? await pdfToText(file) : await statementTextFromFile(file);
           setStatementTotalCents(extractStatementTotalCents(text));
-          return extractPurchasesFromText(text, getMonthIndex(month));
+          return extractPurchasesFromText(text, getMonthIndex(month), { learned });
         })();
       const extracted = outcome.purchases;
       if (extracted.length === 0) {

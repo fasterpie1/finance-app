@@ -983,7 +983,7 @@ export const CreditCardView: React.FC<Props> = ({
       )}
 
       {section === 'importar' && (
-        <StatementImportPanel userId={userId} month={selectedMonthName} year={selectedMonthYear} paymentCards={paymentCards} knownThirdPartyNames={knownThirdPartyNames} existingTransactions={creditCardInvoices.flatMap((invoice) => invoice.transactions)} onImport={onImportInvoice} onImportExpenses={(expenses) => onAddPurchasesBatch(expenses.map((expense) => {
+        <StatementImportPanel userId={userId} month={selectedMonthName} year={selectedMonthYear} paymentCards={paymentCards} knownThirdPartyNames={knownThirdPartyNames} existingTransactions={creditCardInvoices.flatMap((invoice) => invoice.transactions)} learningMonths={allMonths} onImport={onImportInvoice} onImportExpenses={(expenses) => onAddPurchasesBatch(expenses.map((expense) => {
           const amountCents = Math.round(expense.amount * 100);
           const allocation = expense.owner !== 'SHARED' ? undefined
             : expense.thirdPartySplitMode === 'custom' && expense.thirdPartyShares

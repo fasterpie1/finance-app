@@ -1312,6 +1312,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             month={db.selectedMonth.name}
             year={db.selectedMonth.year}
             existingTransactions={selectedInvoices.flatMap((invoice) => invoice.transactions)}
+            learningMonths={db.months}
             paymentCards={paymentCards}
             onImport={db.addCreditCardInvoice}
             onImportExpenses={(expenses) => db.addCreditCardPurchasesBatch(expenses.map((expense) => {

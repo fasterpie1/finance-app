@@ -212,3 +212,94 @@ describe('resposta da IA sem envelope', () => {
     expect(byName['Google One']).toBe('assinatura');
   });
 });
+
+describe('outros bancos e aprendizado', () => {
+  beforeEach(() => groqCall.mockReset());
+  const noAi = () => groqCall.mockResolvedValue({ content: '{}', truncated: false });
+
+  it('CSV do C6: descrição (não o titular), valor em reais (não em dólar), final e categoria do banco', async () => {
+    noAi();
+    const csv = [
+      'Data de Compra;Nome no Cartão;Final do Cartão;Categoria;Descrição;Parcela;Valor (em US$);Cotação (em R$);Valor (em R$)',
+      '05/11/2026;PAULO A;8649;Supermercados;MUNDIAL LJ 12;Única;0;0;245.90',
+      '07/11/2026;PAULO A;8649;Vestuário;ZARA BRASIL;2/6;0;0;120.00',
+      '09/11/2026;PAULO A;8649;Restaurante / Lanchonete / Bar;KOTORI;Única;0;0;88.50',
+    ].join('\n');
+    const result = await extractPurchasesFromText(csv, 10);
+    expect(result.purchases.map((item) => [item.name, item.amount, item.cardLast4, item.category, `${item.installmentCurrent}/${item.installmentTotal}`])).toEqual([
+      ['MUNDIAL LJ 12', 245.9, '8649', 'alimentacao', '1/1'],
+      ['ZARA', 120, '8649', 'compras', '2/6'],
+      ['KOTORI', 88.5, '8649', 'alimentacao', '1/1'],
+    ]);
+  });
+
+  it('CSV com linhas de banco antes do cabeçalho e colunas de débito e crédito', async () => {
+    noAi();
+    const csv = [
+      'Extrato do cartão;;;',
+      'Período: 01/11 a 30/11;;;',
+      'Data;Histórico;Débito;Crédito',
+      '03/11/2026;PADARIA REAL;23,50;',
+      '04/11/2026;ESTORNO LOJA X;;10,00',
+      '05/11/2026;POSTO SHELL;150,00;',
+    ].join('\n');
+    const result = await extractPurchasesFromText(csv, 10);
+    expect(result.purchases.map((item) => [item.name, item.amount, item.type])).toEqual([
+      ['PADARIA REAL', 23.5, 'PURCHASE'],
+      ['ESTORNO LOJA X', 10, 'REFUND'],
+      ['POSTO SHELL', 150, 'PURCHASE'],
+    ]);
+  });
+
+  it('CSV com "C" e "D" ao lado do valor', async () => {
+    noAi();
+    const csv = ['data,lançamento,valor', '03/11/2026,LOJA A,"50,00 D"', '04/11/2026,CREDITO LOJA A,"50,00 C"', '05/11/2026,LOJA B,"10,00 D"'].join('\n');
+    const result = await extractPurchasesFromText(csv, 10);
+    expect(result.purchases.map((item) => [item.name, item.type])).toEqual([['LOJA A', 'PURCHASE'], ['CREDITO LOJA A', 'REFUND'], ['LOJA B', 'PURCHASE']]);
+  });
+
+  it('PDF de outro banco: confia na leitura local quando a soma bate com o total da fatura', async () => {
+    noAi();
+    const pdf = [
+      'Fatura do cartão', 'Total desta fatura R$ 163,50',
+      '03/11 PADARIA REAL 23,50', '05/11 POSTO SHELL R$ 150,00', '06/11 ESTORNO LOJA X 10,00-', '07/11 TOTAL PARCIAL 163,50',
+    ].join('\n');
+    const result = await extractPurchasesFromText(pdf, 10);
+    expect(result.purchases.map((item) => [item.name, item.amount, item.type])).toEqual([
+      ['PADARIA REAL', 23.5, 'PURCHASE'], ['POSTO SHELL', 150, 'PURCHASE'], ['ESTORNO LOJA X', 10, 'REFUND'],
+    ]);
+    // Só pedidos de categoria: a fatura não foi relida pela IA.
+    groqCall.mock.calls.forEach((call) => {
+      expect(String((call as unknown as [{ messages: Array<{ content: string }> }])[0].messages[0].content)).toContain('Classifique');
+    });
+  });
+
+  it('PDF de outro banco que não fecha com o total: a IA lê a fatura e as leituras se juntam', async () => {
+    groqCall.mockImplementation(async (request?: { messages?: Array<{ content: string }> }) => {
+      if (String(request?.messages?.[0]?.content).includes('Classifique')) return { content: '{}', truncated: false };
+      return rows(['PADARIA REAL', 23.5, 1, 1, 'alimentacao', 'c', '03/11', ''], ['FARMACIA SAO JOAO', 40, 1, 1, 'saude', 'c', '04/11', '']);
+    });
+    const pdf = ['Total desta fatura R$ 213,50', '03/11 PADARIA REAL 23,50', '05/11 POSTO SHELL 150,00', '06/11 LOJA Z 0,00'].join('\n');
+    const result = await extractPurchasesFromText(pdf, 10);
+    expect(result.purchases.map((item) => item.name).sort()).toEqual(['FARMACIA SAO JOAO', 'PADARIA REAL', 'POSTO SHELL']);
+  });
+
+  it('o histórico da pessoa vale mais que regra e IA, e vai como exemplo para a IA', async () => {
+    groqCall.mockResolvedValue({ content: JSON.stringify({ 1: 'lazer' }), truncated: false });
+    const learned = new Map([['romanaobebidas', 'alimentacao'], ['posto de gasolina boug', 'lazer']]);
+    const csv = 'date,title,amount\n2026-11-20,Posto de Gasolina Boug,"100,00"\n2026-11-19,ROMANAOBEBIDAS,"54,00"\n2026-11-18,Loja Desconhecida,"20,00"\n2026-11-17,Loja Outra,"5,00"\n';
+    const result = await extractPurchasesFromText(csv, 10, { learned });
+    const byName = Object.fromEntries(result.purchases.map((item) => [item.name, item.category]));
+    expect(byName['Posto de Gasolina Boug']).toBe('lazer');
+    expect(byName.ROMANAOBEBIDAS).toBe('alimentacao');
+    expect(byName['Loja Desconhecida']).toBe('lazer');
+    const system = String((groqCall.mock.calls[0] as unknown as [{ messages: Array<{ content: string }> }])[0].messages[0].content);
+    expect(system).toContain('romanaobebidas = alimentacao');
+  });
+
+  it('print (imagem) também usa o histórico', async () => {
+    groqCall.mockResolvedValue(rows(['UTILICASA', 45.97, 1, 1, 'compras', 'c', '29/11', '']));
+    const result = await extractPurchasesFromImage('abc', 'image/png', 10, { learned: new Map([['utilicasa', 'limpeza']]) });
+    expect(result.purchases[0].category).toBe('limpeza');
+  });
+});

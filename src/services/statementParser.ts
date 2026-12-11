@@ -24,6 +24,8 @@ export interface ExtractedPurchase {
   /** O usuário confirmou que é outra compra, apesar de bater com algo já lançado. */
   duplicateConfirmed?: boolean;
   cardLast4?: string;
+  /** Categoria escrita pelo banco no CSV ("Supermercados"); ajuda a escolher a nossa. */
+  bankCategory?: string;
   date?: string;
   /** Nona posição do vetor: como a saída foi paga, quando o print é extrato de conta. */
   method?: ExpenseMethod;
@@ -67,9 +69,13 @@ export function parsePdfTransactionFallback(statementText: string, monthIndex = 
   const nubank = parseNubankPdf(statementText, monthIndex);
   if (nubank.length > 0) return nubank;
   const purchases: Omit<ExtractedPurchase, 'id' | 'selected'>[] = [];
-  const transactionPattern = /^\s*(\d{1,2}(?:\/\d{1,2}|\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)))\s+(.+?)\s+(-?\d{1,3}(?:\.\d{3})*,\d{2})\s*$/i;
+  // Data (25/01, 25/01/26 ou 25 JAN) + descrição + valor, com "R$" opcional e sinal antes ou depois.
+  const transactionPattern = /^\s*(\d{1,2}(?:\/\d{1,2}(?:\/\d{2,4})?|\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)))\s+(.+?)\s+([−–-]?\s*(?:R\$\s*)?[−–-]?\d{1,3}(?:\.\d{3})*,\d{2}(?:\s*[−–-]|\s+[CD])?)\s*$/i;
   const lines = statementText.split(/\r?\n/);
-  let inTransactionSection = false;
+  // Sem os títulos de seção conhecidos (Itaú etc.), lê o documento inteiro: as linhas de resumo
+  // não começam com data e as que começam passam pelo filtro de totais do normalizePurchase.
+  const hasKnownSections = lines.some((line) => /lançamentos:\s*(compras e saques|produtos e serviços)|lançamentos internacionais/i.test(line));
+  let inTransactionSection = !hasKnownSections;
 
   lines.forEach((line) => {
     const normalizedLine = line.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -84,7 +90,9 @@ export function parsePdfTransactionFallback(statementText: string, monthIndex = 
     if (!inTransactionSection) return;
     const match = line.match(transactionPattern);
     if (!match) return;
-    const rawAmount = parseFloat(match[3].replace(/\./g, '').replace(',', '.'));
+    const amountText = match[3].replace(/[−–]/g, '-').replace(/R\$/i, '').replace(/\s+/g, '');
+    const credit = /-/.test(amountText) || /C$/i.test(amountText);
+    const rawAmount = (credit ? -1 : 1) * parseFloat(amountText.replace(/[^\d,]/g, '').replace(',', '.'));
     if (!rawAmount) return;
     const amount = Math.abs(rawAmount);
     const installment = match[2].match(/(?:parcela\s+)?(\d+)\/(\d+)/i);
@@ -93,6 +101,7 @@ export function parsePdfTransactionFallback(statementText: string, monthIndex = 
         : /tarifa|anuidade|mensalidade|taxa/i.test(match[2]) ? 'FEE' : 'PURCHASE';
     const name = match[2].replace(/(?:parcela\s+)?\d+\/\d+/i, '').replace(/\s{2,}/g, ' ').trim();
     if (!name || /pagamento|inclus[aã]o/i.test(name)) return;
+    if (/^(total|subtotal|saldo|limite|valor\s+(da|total)|fatura\s+anterior|vencimento|melhor\s+dia)/i.test(name)) return;
     purchases.push({
       name,
       date: normalizeStatementDate(match[1], monthIndex),
@@ -124,7 +133,7 @@ export function normalizeStatementDate(raw: unknown, monthIndex: number): string
   if (!text) return undefined;
   const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (iso) return buildDayMonth(Number(iso[3]), Number(iso[2]) - 1);
-  const slashed = text.match(/^(\d{1,2})[/.](\d{1,2})(?:[/.]\d{2,4})?$/);
+  const slashed = text.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-]\d{2,4})?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
   if (slashed) return buildDayMonth(Number(slashed[1]), Number(slashed[2]) - 1);
   const abbreviated = text.match(/^(\d{1,2})\s*\.?\s*(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\w*/i);
   if (abbreviated) return buildDayMonth(Number(abbreviated[1]), MONTH_ABBR[abbreviated[2].toLowerCase()]);
@@ -285,11 +294,15 @@ export function parseExtractionKind(content: string): 'extrato' | 'fatura' {
   return typeof kind === 'string' && kind.toLowerCase().startsWith('extrat') ? 'extrato' : 'fatura';
 }
 
-const CSV_NAME_KEYS = /descriç|estabelec|benefici|favorecid|pagador|nom(es)?\b|title|título|hist(orico|óric)/i;
-const CSV_AMOUNT_KEYS = /valor|amount|quantia|monto|pre[çc]/i;
+const CSV_NAME_KEYS = /descri[çc]|estabelec|lan[çc]amento|benefici|favorecid|pagador|merchant|title|t[íi]tulo|hist[óo]ric|detalhe|nom(es)?\b/i;
+const CSV_AMOUNT_KEYS = /valor|amount|quantia|monto|pre[çc]o|total/i;
 const CSV_DATE_KEYS = /data|date|\bdt\b|dia|post(ed)?|pch|vtto|vfs/i;
-const CSV_INSTALLMENT_KEYS = /parcela|parc|split|cuota|instal/i;
-const CSV_CARD_KEYS = /cart[ãa]o|card|final|últimos/i;
+const CSV_INSTALLMENT_KEYS = /parcela|\bparc|split|cuota|instal/i;
+const CSV_CARD_KEYS = /final|[úu]ltimos|cart[ãa]o|card/i;
+const CSV_BANK_CATEGORY_KEYS = /categoria|category|ramo|segmento/i;
+const CSV_DEBIT_KEYS = /d[ée]bito|sa[íi]da|debit/i;
+const CSV_CREDIT_KEYS = /cr[ée]dito|entrada|credit/i;
+const CSV_SIGN_KEYS = /^(d\/c|c\/d|tipo|natureza|sinal)$/i;
 
 /** Separa a linha respeitando aspas duplas: 1,"PARCERIA, AMERICANAS",254,00 é uma compra só. */
 export function splitCsvLine(line: string, delimiter: string): string[] {
@@ -321,8 +334,38 @@ function csvDelimiter(lines: string[]): string {
 }
 
 /** O cabeçalho diz em qual coluna está cada campo; extrato de app de banco costuma ter "Data,Crédito, Débito,Descrição". */
-function columnIndex(header: string[], keys: RegExp): number {
-  return header.findIndex((cell) => keys.test(cell));
+function columnIndex(header: string[], keys: RegExp, avoid?: RegExp): number {
+  return header.findIndex((cell) => keys.test(cell) && !(avoid && avoid.test(cell)));
+}
+
+/**
+ * Coluna com a descrição da compra. "Nome no cartão" (C6) é o titular, não a loja, e
+ * "Data lançamento" é data: os dois só valem se não houver nada melhor.
+ */
+function nameColumn(header: string[]): number {
+  const strong = columnIndex(header, /descri[çc]|estabelec|merchant|title|t[íi]tulo|hist[óo]ric|detalhe|benefici|favorecid/i, CSV_DATE_KEYS);
+  if (strong >= 0) return strong;
+  const launch = columnIndex(header, /lan[çc]amento/i, CSV_DATE_KEYS);
+  if (launch >= 0) return launch;
+  return columnIndex(header, CSV_NAME_KEYS, /cart[ãa]o|card|titular|portador/i);
+}
+
+/** Valor em reais: "Valor (em R$)" ganha de "Valor (em US$)"; cotação e saldo nunca são o valor. */
+function amountColumn(header: string[]): number {
+  const avoid = /us\$|usd|d[óo]lar|cota[çc]|saldo|limite|iof|parcelas?\b/i;
+  const inReais = header.findIndex((cell) => CSV_AMOUNT_KEYS.test(cell) && /r\$|brl|real|reais/i.test(cell) && !/us\$|usd/i.test(cell));
+  if (inReais >= 0) return inReais;
+  return columnIndex(header, CSV_AMOUNT_KEYS, avoid);
+}
+
+/** Alguns bancos exportam metadados antes da tabela; o cabeçalho é a primeira linha com descrição e valor. */
+function findHeaderRow(lines: string[], delimiter: string): number {
+  for (let index = 0; index < Math.min(lines.length - 1, 15); index += 1) {
+    const header = splitCsvLine(lines[index], delimiter).map((cell) => cell.toLowerCase());
+    const hasAmount = amountColumn(header) >= 0 || (columnIndex(header, CSV_DEBIT_KEYS) >= 0 && columnIndex(header, CSV_CREDIT_KEYS) >= 0);
+    if (nameColumn(header) >= 0 && hasAmount) return index;
+  }
+  return -1;
 }
 
 /**
@@ -330,17 +373,30 @@ function columnIndex(header: string[], keys: RegExp): number {
  * mesmo texto, e se ela falhar ou o plano estourar nada fica sem lançamento na tela.
  */
 export function parseCsvStatement(statementText: string, monthIndex = -1): Omit<ExtractedPurchase, 'id' | 'selected'>[] {
-  const lines = statementText.split(/\r?\n/).filter((line) => line.trim());
-  if (lines.length < 2) return [];
-  const delimiter = csvDelimiter(lines);
+  const allLines = statementText.split(/\r?\n/).filter((line) => line.trim());
+  if (allLines.length < 2) return [];
+  // O separador é o que mais aparece nas primeiras linhas (o cabeçalho pode não ser a primeira).
+  const delimiter = csvDelimiter([allLines.slice(0, 15).reduce((best, line) => {
+    const count = (text: string) => Math.max(...[';', ',', '\t'].map((candidate) => text.split(candidate).length));
+    return count(line) > count(best) ? line : best;
+  }, allLines[0])]);
   if (!delimiter) return [];
+  const headerRow = findHeaderRow(allLines, delimiter);
+  if (headerRow < 0) return [];
+  const lines = allLines.slice(headerRow);
   const header = splitCsvLine(lines[0], delimiter).map((cell) => cell.toLowerCase());
-  const nameIndex = columnIndex(header, CSV_NAME_KEYS);
-  const amountIndex = columnIndex(header, CSV_AMOUNT_KEYS);
-  if (nameIndex < 0 || amountIndex < 0) return [];
+  const nameIndex = nameColumn(header);
+  const amountIndex = amountColumn(header);
+  const debitIndex = columnIndex(header, CSV_DEBIT_KEYS, CSV_NAME_KEYS);
+  const creditIndex = columnIndex(header, CSV_CREDIT_KEYS, CSV_NAME_KEYS);
+  if (nameIndex < 0 || (amountIndex < 0 && (debitIndex < 0 || creditIndex < 0))) return [];
   const dateIndex = columnIndex(header, CSV_DATE_KEYS);
-  const installmentIndex = columnIndex(header, CSV_INSTALLMENT_KEYS);
-  const cardIndex = columnIndex(header, CSV_CARD_KEYS);
+  const installmentIndex = columnIndex(header, CSV_INSTALLMENT_KEYS, /valor|amount/i);
+  // "Final do cartão" ganha de "Cartão"; "Nome no cartão" é o titular e nunca é o final.
+  const finalIndex = header.findIndex((cell) => CSV_CARD_KEYS.test(cell) && /final|[úu]ltimos|n[úu]mero|digit/i.test(cell));
+  const cardIndex = finalIndex >= 0 ? finalIndex : columnIndex(header, CSV_CARD_KEYS, /nome|titular|portador/i);
+  const bankCategoryIndex = columnIndex(header, CSV_BANK_CATEGORY_KEYS);
+  const signIndex = header.findIndex((cell) => CSV_SIGN_KEYS.test(cell.trim()));
   // Linha de cabeçalho avulsa (metadata do banco) não é tabela: exige que as primeiras linhas
   // tenham todas o mesmo número de colunas, senão o texto do PDF viraria "CSV" por acaso.
   const expectedCells = header.length;
@@ -354,15 +410,31 @@ export function parseCsvStatement(statementText: string, monthIndex = -1): Omit<
     const installmentParts = installmentIndex >= 0
       ? cells[installmentIndex]?.match(/(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/)
       : undefined;
+    let amount = amountIndex >= 0 ? cells[amountIndex] : '';
+    // Colunas separadas de débito e crédito: crédito entra negativo (estorno/pagamento).
+    if (amountIndex < 0 || !amount.trim()) {
+      const debit = debitIndex >= 0 ? cells[debitIndex] : '';
+      const credit = creditIndex >= 0 ? cells[creditIndex] : '';
+      amount = debit && parseRawAmount(debit) ? debit : credit && parseRawAmount(credit) ? `-${credit.replace(/^-/, '')}` : '';
+    }
+    // "39,00 C" ou uma coluna D/C: C é crédito para o cliente.
+    const sign = signIndex >= 0 ? cells[signIndex].trim().toUpperCase() : '';
+    const suffix = amount.trim().match(/\s([CD])$/i);
+    if (sign === 'C' || sign.startsWith('CRED') || suffix?.[1].toUpperCase() === 'C') amount = `-${amount.replace(/\s[CD]$/i, '').replace(/^-/, '')}`;
+    else if (suffix) amount = amount.replace(/\s[CD]$/i, '');
+    // "39,00-" (sinal no fim) também é crédito.
+    if (/\d-\s*$/.test(amount)) amount = `-${amount.replace(/-\s*$/, '')}`;
     const purchase = normalizePurchase({
       name: cells[nameIndex],
-      amount: cells[amountIndex],
+      amount,
       date: dateIndex >= 0 ? cells[dateIndex] : undefined,
       cardLast4: cardIndex >= 0 ? cells[cardIndex] : undefined,
       installmentCurrent: installmentParts ? Number(installmentParts[1]) : undefined,
       installmentTotal: installmentParts ? Number(installmentParts[2]) : undefined,
     }, monthIndex);
-    if (purchase) purchases.push(purchase);
+    if (!purchase) return;
+    const bankCategory = bankCategoryIndex >= 0 ? cells[bankCategoryIndex]?.trim() : '';
+    purchases.push(bankCategory ? { ...purchase, bankCategory } : purchase);
   });
   return purchases;
 }
