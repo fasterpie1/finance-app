@@ -29,7 +29,43 @@ export interface ExtractedPurchase {
   method?: ExpenseMethod;
 }
 
+/** Estorno é crédito: valor negativo ou "estorno". "Reversão do crédito" positiva é cobrança de volta. */
+function isRefundLine(name: string, rawAmount: number): boolean {
+  if (rawAmount < 0) return true;
+  return /estorno/i.test(name) && !/revers/i.test(name);
+}
+
+const NUBANK_DATE_LINE = /^\s*(\d{1,2})\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\s*$/i;
+const NUBANK_ROW = /^\s*(?:[•*·.]{2,}\s*(\d{4})\s+)?(.+?)\s+([−–-])?\s*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*$/;
+
+/**
+ * Fatura do Nubank em PDF: a data fica sozinha numa linha ("05 NOV") e a compra na seguinte
+ * ("•••• 5190 Leroy Merlin - Parcela 2/6 R$ 221,19"). Só conta a linha logo depois de uma data,
+ * o que deixa de fora resumos ("Total a pagar"), o cabeçalho "Pagamentos" e textos explicativos.
+ */
+export function parseNubankPdf(statementText: string, monthIndex = -1): Omit<ExtractedPurchase, 'id' | 'selected'>[] {
+  const lines = statementText.split(/\r?\n/);
+  const purchases: Omit<ExtractedPurchase, 'id' | 'selected'>[] = [];
+  for (let index = 1; index < lines.length; index += 1) {
+    const date = lines[index - 1].match(NUBANK_DATE_LINE);
+    if (!date) continue;
+    const row = lines[index].match(NUBANK_ROW);
+    if (!row) continue;
+    const negative = Boolean(row[3]);
+    const purchase = normalizePurchase({
+      name: row[2],
+      amount: `${negative ? '-' : ''}${row[4]}`,
+      date: `${date[1].padStart(2, '0')} ${date[2]}`,
+      cardLast4: row[1],
+    }, monthIndex);
+    if (purchase) purchases.push(purchase);
+  }
+  return purchases;
+}
+
 export function parsePdfTransactionFallback(statementText: string, monthIndex = -1): Omit<ExtractedPurchase, 'id' | 'selected'>[] {
+  const nubank = parseNubankPdf(statementText, monthIndex);
+  if (nubank.length > 0) return nubank;
   const purchases: Omit<ExtractedPurchase, 'id' | 'selected'>[] = [];
   const transactionPattern = /^\s*(\d{1,2}(?:\/\d{1,2}|\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)))\s+(.+?)\s+(-?\d{1,3}(?:\.\d{3})*,\d{2})\s*$/i;
   const lines = statementText.split(/\r?\n/);
@@ -53,7 +89,7 @@ export function parsePdfTransactionFallback(statementText: string, monthIndex = 
     const amount = Math.abs(rawAmount);
     const installment = match[2].match(/(?:parcela\s+)?(\d+)\/(\d+)/i);
     const type: CardTransactionType = /pagamento|inclus[aã]o/i.test(match[2]) ? 'PAYMENT'
-      : /estorno|cr[eé]dito/i.test(match[2]) || rawAmount < 0 ? 'REFUND'
+      : isRefundLine(match[2], rawAmount) ? 'REFUND'
         : /tarifa|anuidade|mensalidade|taxa/i.test(match[2]) ? 'FEE' : 'PURCHASE';
     const name = match[2].replace(/(?:parcela\s+)?\d+\/\d+/i, '').replace(/\s{2,}/g, ' ').trim();
     if (!name || /pagamento|inclus[aã]o/i.test(name)) return;
@@ -170,7 +206,7 @@ export function normalizePurchase(raw: Record<string, unknown>, monthIndex = -1)
   const type: CardTransactionType = ['PURCHASE', 'INSTALLMENT', 'REFUND', 'PAYMENT', 'FEE', 'OTHER'].includes(normalizedType)
     ? normalizedType as CardTransactionType
     : /pagamento|inclus[aã]o/i.test(name) ? 'PAYMENT'
-      : /estorno|cr[eé]dito/i.test(name) || rawAmount < 0 ? 'REFUND'
+      : isRefundLine(name, rawAmount) ? 'REFUND'
         : /tarifa|anuidade|mensalidade|taxa/i.test(name) ? 'FEE' : 'PURCHASE';
   const amount = Math.abs(rawAmount);
 
@@ -186,6 +222,8 @@ export function normalizePurchase(raw: Record<string, unknown>, monthIndex = -1)
   // estabelecimento quando só os números eram removidos.
   if (installmentMatch) name = name.replace(/(?:parcela|parc\.?)\s*(?:\d{1,2}\s*(?:\/|de)\s*\d{1,2}|\d{1,2}\s*de\s*\d{1,2})|(\d{1,2}\s*(?:\/|de)\s*\d{1,2})/i, ' ').replace(/\s{2,}/g, ' ').trim();
   name = name.replace(/\b(?:em processamento|cart[aã]o final\s*\d{4}|s[aã]o paulo|rio de janeiro|rio de|brasil)\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+  // "Leroy Merlin - Parcela 2/6" vira "Leroy Merlin", sem o traço que sobrava.
+  name = name.replace(/[\s\-–—:]+$/, '').trim();
   if (!name || aggregateName.test(name)) return null;
   if (isNaN(cur) || cur < 1) cur = 1;
   if (isNaN(total) || total < 1) total = 1;

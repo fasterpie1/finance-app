@@ -146,8 +146,12 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       setKind(outcome.kind);
       // A linha que bate com algo já lançado chega desmarcada e explicada: nada some sozinho.
       // No extrato, "pagamento de fatura" também chega desmarcado: a fatura já entra pelo print do cartão.
+      // Cada compra já lançada só "explica" uma linha nova: duas iguais no arquivo e uma só lançada
+      // deixam a segunda livre para entrar.
+      const alreadyMatched = new Set<string>();
       setItems(extracted.map((p) => {
-        const duplicateMatch = findDuplicateTransaction({ ...p, amountCents: Math.round(p.amount * 100) }, existingTransactions);
+        const duplicateMatch = findDuplicateTransaction({ ...p, amountCents: Math.round(p.amount * 100) }, existingTransactions.filter((transaction) => !alreadyMatched.has(transaction.id)));
+        if (duplicateMatch) alreadyMatched.add(duplicateMatch.transaction.id);
         return { ...p, id: makeId(), selected: !duplicateMatch && !(outcome.kind === 'extrato' && p.type === 'PAYMENT'), duplicateMatch };
       }));
     } catch (err) {

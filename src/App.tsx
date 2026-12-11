@@ -1230,6 +1230,16 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         zIndex: 100, paddingBottom: 'env(safe-area-inset-bottom, 0px)',
       }} ref={navRef}>
         <LiquidNavIndicator navRef={navRef} activeKey={tab} theme={theme} />
+        {/* Só no computador (desktop.css): marca e atalhos no topo do menu lateral, no lugar do botão flutuante. */}
+        <div className="app-nav-desktop-head">
+          <span className="app-nav-desktop-logo">finança <small>PESSOAL</small></span>
+          <button type="button" className="app-nav-desktop-action is-primary" onClick={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }}>
+            + {locale === 'en' ? 'New purchase' : 'Nova compra'}
+          </button>
+          <button type="button" className="app-nav-desktop-action" onClick={() => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }}>
+            {locale === 'en' ? 'Import statement' : 'Importar fatura'}
+          </button>
+        </div>
         <button type="button" onClick={() => { setTab('dashboard'); setEditMode(false); setSpendingViewOpen(false); }} className={tab === 'dashboard' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'dashboard' ? '#e0e0e0' : '#555' }}>
           <IconDashboard /><span style={{ fontSize: 9, fontWeight: tab === 'dashboard' ? 600 : 400, color: tab === 'dashboard' ? '#c0c0c0' : '#8b8b8b', letterSpacing: '0.02em', textTransform: 'uppercase' }}>{t('dashboard')}</span>
         </button>
@@ -1511,6 +1521,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               </div>
             )}
 
+            {/* No computador, o "Pode gastar" e o resumo do mês ficam lado a lado (layout em desktop.css). */}
+            <div className="dashboard-top">
             <MonthlyLimitHero
               predictedRemainderCents={amountToCents(db.remaining)}
               savingsGoalCents={savingsGoalIsManual ? amountToCents(savingsGoal) : 0}
@@ -1558,9 +1570,10 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               onOpenSpending={() => { setEditMode(false); setSpendingViewOpen(true); }}
               onTogglePrivacy={togglePrivacy}
             />
+            </div>
 
-
-            {/* Sections in custom order — draggable in edit mode */}
+            {/* Sections in custom order — draggable in edit mode. Duas colunas no computador. */}
+            <div className="dashboard-sections">
             {layoutOrder.map((id) => {
               const section = renderSection(id);
               if (!section) return null;
@@ -1617,6 +1630,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         </div>
               );
             })}
+            </div>
 
             {/* Footer */}
             <MonthDangerZone

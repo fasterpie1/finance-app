@@ -45,28 +45,63 @@ const CONTINUATION_DELAY_MS = 2500;
 
 type LoosePurchase = Omit<ExtractedPurchase, 'id' | 'selected'>;
 
-function dedupeKey(purchase: LoosePurchase): string {
-  return `${purchase.name.toLowerCase()}|${purchase.amount}|${purchase.installmentCurrent}|${purchase.installmentTotal}`;
+/** Mesma compra lida duas vezes (IA e leitor local, ou continuação da IA): o nome muda de
+ *  escrita ("Leroy Merlin" x "Leroy Merlin - Parcela 2/6"), então compara valor, parcela, tipo
+ *  e data. Duas compras iguais no mesmo dia continuam duas: cada leitura casa com uma só. */
+function samePurchase(a: LoosePurchase, b: LoosePurchase): boolean {
+  if (Math.round(a.amount * 100) !== Math.round(b.amount * 100) || a.type !== b.type) return false;
+  if ((a.installmentCurrent ?? 1) !== (b.installmentCurrent ?? 1) || (a.installmentTotal ?? 1) !== (b.installmentTotal ?? 1)) return false;
+  return !a.date || !b.date || a.date === b.date;
 }
 
 function mergePurchases(existing: LoosePurchase[], incoming: LoosePurchase[]): LoosePurchase[] {
-  // Duas compras iguais no mesmo extrato são duas compras (duas cervejas de R$ 12 no mesmo dia),
-  // então a chave não basta: o que se compara é a QUANTIDADE de cada chave. A continuação devolve
-  // linhas que o modelo já leu; só entra linha nova quando existe mais dela aqui do que já foi lido.
-  const readCounts = new Map<string, number>();
-  existing.forEach((purchase) => {
-    const key = dedupeKey(purchase);
-    readCounts.set(key, (readCounts.get(key) ?? 0) + 1);
-  });
-  const incomingCounts = new Map<string, number>();
+  const matched = new Set<number>();
   incoming.forEach((purchase) => {
-    const key = dedupeKey(purchase);
-    const seenHere = incomingCounts.get(key) ?? 0;
-    incomingCounts.set(key, seenHere + 1);
-    if (seenHere < (readCounts.get(key) ?? 0)) return;
+    const index = existing.findIndex((candidate, position) => !matched.has(position) && samePurchase(candidate, purchase));
+    if (index >= 0) { matched.add(index); return; }
     existing.push(purchase);
+    matched.add(existing.length - 1);
   });
   return existing;
+}
+
+/**
+ * O leitor local já trouxe as compras (CSV ou PDF reconhecido): a IA só escolhe a categoria de
+ * cada nome. Pedido curto, sem risco de cortar a fatura no meio; se falhar, fica "compras".
+ */
+async function categorizeWithAi(purchases: LoosePurchase[]): Promise<LoosePurchase[]> {
+  const result = purchases.map((purchase) => ({ ...purchase }));
+  const targets = result.map((purchase, index) => ({ purchase, index })).filter(({ purchase }) => purchase.type === 'PURCHASE');
+  for (let start = 0; start < targets.length; start += 60) {
+    const chunk = targets.slice(start, start + 60);
+    try {
+      const response = await extractOnce({
+        model: TEXT_MODEL,
+        messages: [
+          { role: 'system', content: `Classifique compras de cartão brasileiras em categorias. Use somente: ${VALID_CATEGORIES.join(', ')}. Responda só JSON {"c":["categoria", ...]} com exatamente um item por compra, na mesma ordem.` },
+          { role: 'user', content: chunk.map(({ purchase }, index) => `${index + 1}. ${purchase.name}`).join('\n') },
+        ],
+        response_format: { type: 'json_object' },
+        max_tokens: MAX_OUTPUT_TOKENS,
+        temperature: 0,
+      });
+      const match = response.content.match(/\{[\s\S]*\}/);
+      const list = match ? (JSON.parse(match[0]) as { c?: unknown }).c : undefined;
+      if (!Array.isArray(list)) continue;
+      chunk.forEach(({ index }, position) => {
+        const category = String(list[position] ?? '').trim().toLowerCase();
+        if ((VALID_CATEGORIES as string[]).includes(category)) result[index].category = category as LoosePurchase['category'];
+      });
+    } catch {
+      // Sem categoria da IA a importação segue: a pessoa ajusta na revisão.
+    }
+  }
+  return result;
+}
+
+function guessKind(statementText: string): 'fatura' | 'extrato' {
+  const head = statementText.slice(0, 600).toLowerCase();
+  return /identificador|saldo do dia|extrato/.test(head) && !/fatura/.test(head) ? 'extrato' : 'fatura';
 }
 
 function sleep(ms: number): Promise<void> {
@@ -194,6 +229,11 @@ export async function extractPurchasesFromText(
   const pdfFallback = parsePdfTransactionFallback(statementText, monthIndex);
   const csvFallback = parseCsvStatement(statementText, monthIndex);
   const fallback = csvFallback.length > pdfFallback.length ? csvFallback : pdfFallback;
+  // Formato conhecido (CSV de banco, PDF do Nubank): a lista local é completa e exata, então a IA
+  // não relê a fatura inteira — só dá categoria. Mais rápido, mais barato e sem compras dobradas.
+  if (fallback.length >= 3) {
+    return { purchases: await categorizeWithAi(fallback), complete: true, kind: guessKind(statementText) };
+  }
   let extracted: LoosePurchase[] = [];
   let complete = true;
   let kind: 'fatura' | 'extrato' = 'fatura';

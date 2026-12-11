@@ -1,0 +1,59 @@
+/* Layout de computador: só a partir de 1024 px de largura. No celular nada aqui se aplica.
+   Reaproveita os componentes do app; muda só a arrumação (menu lateral, duas colunas, largura). */
+.app-nav-desktop-head { display: none; }
+.dashboard-top, .dashboard-sections { display: contents; }
+
+@media (min-width: 1024px) {
+  .app-shell { padding-left: 232px; }
+
+  /* A barra de baixo vira menu lateral fixo. */
+  .app-nav {
+    top: 0 !important; bottom: 0 !important; right: auto !important;
+    width: 232px; height: auto !important;
+    flex-direction: column !important; align-items: stretch !important; justify-content: flex-start !important;
+    gap: 4px; padding: 20px 14px !important;
+    border-top: 0 !important; border-right: 1px solid #151515;
+  }
+  .app-nav .liquid-nav-indicator, .app-nav .gooey-fab { display: none !important; }
+  .app-nav > button {
+    flex: 0 0 auto !important; flex-direction: row !important; justify-content: flex-start !important;
+    gap: 12px !important; height: 44px; padding: 0 14px !important; border-radius: 10px;
+  }
+  .app-nav > button span { font-size: 13px !important; text-transform: none !important; letter-spacing: 0 !important; }
+  .app-nav > button:hover { background: #141414 !important; }
+  .app-nav > button.is-active { background: #171717 !important; }
+
+  .app-nav-desktop-head { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 18px; order: -1; }
+  .app-nav-desktop-logo { font-size: 18px; font-weight: 700; color: #d0d0d0; letter-spacing: -0.02em; padding: 0 12px 10px; }
+  .app-nav-desktop-logo small { font-size: 9px; font-weight: 500; color: #8b8b8b; letter-spacing: 0.1em; margin-left: 4px; }
+  .app-nav-desktop-action {
+    height: 40px; border-radius: 10px; border: 1px solid #222; background: #121212; color: #d8d8d8;
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; padding: 0 14px;
+  }
+  .app-nav-desktop-action.is-primary { background: #f4f4f4; border-color: #f4f4f4; color: #090909; }
+  .app-nav-desktop-action:hover { filter: brightness(1.08); }
+
+  /* O cabeçalho do celular repete a marca: no computador fica só com os botões. */
+  .app-header .app-logo, .app-header .app-logo-sub { visibility: hidden; }
+
+  /* Conteúdo usa a largura, sem a reserva da barra de baixo. */
+  .app-content { max-width: 1240px !important; padding: 20px 32px 48px !important; }
+  .app-content-chat { max-width: 960px !important; padding-bottom: 16px !important; }
+  .theme-month-selector { margin: -20px -32px 0 !important; padding: 16px 32px 16px !important; }
+
+  /* Início: "Pode gastar" ao lado do resumo do mês; seções em duas colunas. */
+  .dashboard-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  .dashboard-sections { display: block; column-count: 2; column-gap: 20px; }
+  .dashboard-sections > * { break-inside: avoid; margin-bottom: 20px; display: block; }
+
+  /* Diálogos e avisos centralizados na área de conteúdo, não por trás do menu. */
+  .month-undo-toast { left: 248px !important; bottom: 24px !important; }
+}
+
+@media (min-width: 1024px) {
+  body[data-theme='light'] .app-nav { border-right-color: #e4e1d6; }
+  body[data-theme='light'] .app-nav > button:hover, body[data-theme='light'] .app-nav > button.is-active { background: #eef2f7 !important; }
+  body[data-theme='light'] .app-nav-desktop-logo { color: #1c1c1c; }
+  body[data-theme='light'] .app-nav-desktop-action { background: #fff; border-color: #e4e1d6; color: #1c1c1c; }
+  body[data-theme='light'] .app-nav-desktop-action.is-primary { background: #1c1c1c; border-color: #1c1c1c; color: #fff; }
+}

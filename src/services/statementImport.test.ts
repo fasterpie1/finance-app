@@ -110,3 +110,70 @@ describe('falha de JSON estrito da Groq', () => {
     expect(String((failure as Error).message)).toContain('A IA não conseguiu ler esta fatura de uma vez');
   });
 });
+
+const NUBANK_PDF = [
+  'TRANSAÇÕES', 'Fulano R$ 500,00',
+  '05 NOV', '•••• 5190 Leroy Merlin - Parcela 2/6 R$ 221,19',
+  '05 NOV', '•••• 5190 Apaixonados Por Quatro - Parcela 6/10 R$ 24,36',
+  '05 NOV', '•••• 5190 Apaixonados Por Quatro - Parcela 6/10 R$ 75,59',
+  '24 NOV', '•••• 5190 App *Dis00b0y R$ 39,00',
+  '24 NOV', 'Crédito de Confiança de "App *Dis00b0y" −R$ 39,00',
+  '30 NOV', 'Estorno de "App *Dis00b0y" −R$ 39,00',
+  'Estorno referente a compra em App *Dis00b0y, de valor R$ 39,00, realizada',
+  '30 NOV', 'Reversão do Crédito de Confiança de "App *Dis00b0y" R$ 39,00',
+  '02 DEZ', '•••• 1788 Posto e Garagem Tres P R$ 100,00',
+  '02 DEZ', '•••• 8816 Posto e Garagem Tres P R$ 13,40',
+  'Pagamentos -R$ 8.032,80',
+  '10 NOV', 'Pagamento em 10 NOV −R$ 8.032,80',
+].join('\n');
+
+const NUBANK_CSV = [
+  'date,title,amount',
+  '2026-12-02,Posto e Garagem Tres P,"100,00"',
+  '2026-12-02,Posto e Garagem Tres P,"13,40"',
+  '2026-11-30,"Reversão do Crédito de Confiança de ""App *Dis00b0y""","39,00"',
+  '2026-11-30,"Estorno de ""App *Dis00b0y"" (Disney+)","- 39,00"',
+  '2026-11-24,App *Dis00b0y,"39,00"',
+  '2026-11-24,"Crédito de Confiança de ""App *Dis00b0y""","- 39,00"',
+  '2026-11-10,Pagamento recebido,"- 8.032,80"',
+  '2026-11-05,Apaixonados Por Quatro - Parcela 6/10,"75,59"',
+  '2026-11-05,Apaixonados Por Quatro - Parcela 6/10,"24,36"',
+  '2026-11-05,Leroy Merlin - Parcela 2/6,"221,19"',
+].join('\n');
+
+describe('faturas do Nubank (PDF e CSV) sem compras dobradas', () => {
+  beforeEach(() => groqCall.mockReset());
+  const net = (items: Array<{ amount: number; type: string }>) => Math.round(items.reduce((total, item) => total + (item.type === 'PAYMENT' ? 0 : item.type === 'REFUND' ? -item.amount : item.amount), 0) * 100);
+  const key = (item: { date?: string; amount: number; installmentCurrent: number; installmentTotal: number; type: string }) => `${item.date}|${item.amount}|${item.installmentCurrent}/${item.installmentTotal}|${item.type}`;
+
+  it('PDF e CSV da mesma fatura dão os mesmos lançamentos, com a IA só dando categoria', async () => {
+    groqCall.mockImplementation(async (request?: { messages?: Array<{ content: string }> }) => {
+      const count = String(request?.messages?.[1]?.content ?? '').split('\n').length;
+      return { content: JSON.stringify({ c: Array.from({ length: count }, () => 'lazer') }), truncated: false };
+    });
+    const pdf = await extractPurchasesFromText(NUBANK_PDF, 11);
+    const csv = await extractPurchasesFromText(NUBANK_CSV, 11);
+    expect(pdf.purchases).toHaveLength(10);
+    expect(pdf.purchases.map(key).sort()).toEqual(csv.purchases.map(key).sort());
+    expect(net(pdf.purchases)).toBe(net(csv.purchases));
+    expect(pdf.purchases[0]).toMatchObject({ name: 'Leroy Merlin', installmentCurrent: 2, installmentTotal: 6, cardLast4: '5190', date: '05/11', category: 'lazer' });
+    expect(csv.purchases.find((item) => /Revers/.test(item.name))?.type).toBe('PURCHASE');
+    expect(pdf.purchases.find((item) => /Revers/.test(item.name))?.type).toBe('PURCHASE');
+    expect(groqCall.mock.calls.length).toBeGreaterThan(0);
+    expect(String((groqCall.mock.calls[0] as unknown as [{ messages: Array<{ content: string }> }])[0]?.messages?.[0]?.content)).toContain('Classifique');
+  });
+
+  it('se a IA de categorias falhar, a importação segue com tudo lido', async () => {
+    groqCall.mockRejectedValueOnce(new Error('rate limit'));
+    const outcome = await extractPurchasesFromText(NUBANK_CSV, 11);
+    expect(outcome.purchases).toHaveLength(10);
+    expect(outcome.complete).toBe(true);
+  });
+
+  it('IA e leitor local escrevendo o nome diferente não duplicam a compra', async () => {
+    // Texto sem formato local completo: a IA lê, e o fallback local traz a mesma compra com outro nome.
+    groqCall.mockResolvedValue({ content: JSON.stringify({ p: [['Leroy Merlin', 221.19, 2, 6, 'casa', 'c', '05/11', '']] }), truncated: false });
+    const outcome = await extractPurchasesFromText('05 NOV\n•••• 5190 Leroy Merlin - Parcela 2/6 R$ 221,19', 11);
+    expect(outcome.purchases).toHaveLength(1);
+  });
+});
