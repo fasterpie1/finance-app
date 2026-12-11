@@ -17,6 +17,7 @@ export type BillCategory =
   | 'compras'
   | 'seguro'
   | 'pet'
+  | 'viagem'
   | 'outros';
 
 export type BillType = 'mensal' | 'parcela' | 'fixa' | 'variavel';
@@ -93,6 +94,7 @@ export const BILL_CATEGORY_LABELS: Record<BillCategory, string> = {
   compras: 'Compras',
   seguro: 'Seguro',
   pet: 'Pet',
+  viagem: 'Viagem',
   outros: 'Outros',
 };
 
@@ -115,6 +117,7 @@ export const BILL_CATEGORY_COLORS: Record<BillCategory, string> = {
   compras: '#fbbf24',
   seguro: '#64748b',
   pet: '#fb7185',
+  viagem: '#38bdf8',
   outros: '#6b7280',
 };
 

@@ -10,6 +10,8 @@ import {
 } from '../services/statementImport';
 import { fileToBase64, pdfToText, sniffStatementFile, statementTextFromFile, type StatementFileKind } from '../services/statementFiles';
 import { collectLearningSamples, learnFromSamples } from '../services/importLearning';
+import { pairRefunds } from '../services/refundPairing';
+import { preferCustomCategory, useCustomCategories } from '../services/customCategories';
 import { findPaymentCard, getPaymentCardLabel, type PaymentCard } from '../services/paymentCards';
 import { extractStatementTotalCents } from '../services/statementTotals';
 import { findDuplicateTransaction } from '../services/transactionDuplicates';
@@ -73,6 +75,7 @@ const AI_LIMIT_ERROR = /request too large|output tokens per minute|otpm|rate lim
 
 export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props>(({ onImport, onImportExpenses, onLaunched, userId, month, year, existingTransactions, learningMonths, paymentCards, knownThirdPartyNames = [] }, ref) => {
   const learned = useMemo(() => learnFromSamples(collectLearningSamples(learningMonths ?? [])), [learningMonths]);
+  const customCategories = useCustomCategories(userId);
   const { locale, formatMoney, parseAmount, t } = usePreferences();
   const fileRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
@@ -160,7 +163,9 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       // Cada compra já lançada só "explica" uma linha nova: duas iguais no arquivo e uma só lançada
       // deixam a segunda livre para entrar.
       const alreadyMatched = new Set<string>();
-      setItems(extracted.map((p) => {
+      // Estorno casado com a compra que ele devolve: na tela fica claro o que está sendo abatido.
+      const withAccountCategories = extracted.map((p) => ({ ...p, category: preferCustomCategory(p.category, customCategories) }));
+      setItems(pairRefunds(withAccountCategories, existingTransactions).map((p) => {
         const duplicateMatch = findDuplicateTransaction({ ...p, amountCents: Math.round(p.amount * 100) }, existingTransactions.filter((transaction) => !alreadyMatched.has(transaction.id)));
         if (duplicateMatch) alreadyMatched.add(duplicateMatch.transaction.id);
         return { ...p, id: makeId(), selected: !duplicateMatch && p.type !== 'PAYMENT', duplicateMatch };
@@ -424,7 +429,9 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
                     </div>
                     {item.type && item.type !== 'PURCHASE' && item.type !== 'INSTALLMENT' && (
                       <div className={`import-type-badge is-${item.type.toLowerCase()}`} style={{ fontSize: 11, marginBottom: 8, color: item.type === 'REFUND' ? '#4ade80' : '#9aa4b2' }}>
-                        {typeBadgeText(item.type, locale)}
+                        {item.type === 'REFUND' && item.refundOf
+                          ? refundBadgeText(item.refundOf, locale)
+                          : typeBadgeText(item.type, locale)}
                       </div>
                     )}
                     {item.duplicateMatch && !item.duplicateConfirmed && (
@@ -450,14 +457,16 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
                       <div>
                         <div className="import-field-label" style={{ fontSize: 9, color: '#8b8b8b', marginBottom: 2 }}>{t('amount')}</div>
                         <input
-                          style={fieldStyle}
+                          style={item.type === 'REFUND' ? { ...fieldStyle, color: '#4ade80' } : fieldStyle}
+                          className={item.type === 'REFUND' ? 'import-amount-refund' : undefined}
+                          aria-label={item.type === 'REFUND' ? (locale === 'en' ? 'Refund amount' : 'Valor do estorno') : undefined}
                           type="text"
                           inputMode="decimal"
-                          value={amountDrafts[item.id] ?? item.amount.toFixed(2).replace('.', ',')}
+                          value={amountDrafts[item.id] ?? `${item.type === 'REFUND' ? '−' : ''}${item.amount.toFixed(2).replace('.', ',')}`}
                           onChange={(e) => {
                             const value = e.target.value;
                             setAmountDrafts((prev) => ({ ...prev, [item.id]: value }));
-                            updateItem(item.id, { amount: parseAmount(value) });
+                            updateItem(item.id, { amount: parseAmount(value.replace(/[−–-]/g, '')) });
                           }}
                           onBlur={() => setAmountDrafts((prev) => {
                             const next = { ...prev };
@@ -585,4 +594,10 @@ function typeBadgeText(type: string, locale: string): string {
   if (type === 'PAYMENT') return en ? 'Payment of the previous bill · not a purchase' : 'Pagamento da fatura anterior · não é compra';
   if (type === 'FEE') return en ? 'Fee or charge' : 'Tarifa ou encargo';
   return en ? 'Other entry' : 'Outro lançamento';
+}
+
+function refundBadgeText(refundOf: { name: string; date?: string; launched: boolean }, locale: string): string {
+  const when = refundOf.date ? ` (${refundOf.date})` : '';
+  if (locale === 'en') return `Refund of ${refundOf.name}${when}${refundOf.launched ? ', already added' : ''} · subtracted from the bill`;
+  return `Estorno de ${refundOf.name}${when}${refundOf.launched ? ', compra já lançada' : ''} · desconta da fatura`;
 }

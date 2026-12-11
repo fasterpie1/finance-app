@@ -363,7 +363,8 @@ function bankCategoryGuess(bankCategory: string): string | null {
   if (/supermerc|restaura|aliment|lanchon|padaria|bar\b|food/.test(text)) return 'alimentacao';
   if (/transport|combust|posto|estacion|veicul|auto/.test(text)) return 'transporte';
   if (/saude|farmac|drogar|medic|hospital|odonto/.test(text)) return 'saude';
-  if (/lazer|entreten|viage|turism|hotel|cinema/.test(text)) return 'lazer';
+  if (/viage|turism|hotel|hosped|aere|passage|cia aerea/.test(text)) return 'viagem';
+  if (/lazer|entreten|cinema|show|ingresso/.test(text)) return 'lazer';
   if (/educa|escola|livr/.test(text)) return 'educacao';
   if (/servico.*(digit|assin)|assinatura|streaming/.test(text)) return 'assinatura';
   if (/pet|veterin/.test(text)) return 'pet';

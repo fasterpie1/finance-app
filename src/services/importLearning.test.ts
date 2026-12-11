@@ -22,6 +22,7 @@ describe('aprendizado da importação', () => {
 
   it('junta cartão e contas de todos os meses, sem pagamento nem estorno', () => {
     const months = [{
+      name: 'Novembro', year: 2026,
       bills: [{ name: 'Academia Smart', category: 'saude' }],
       creditCardInvoices: [{ transactions: [
         { merchant: 'Petz Vila Isabel', category: 'pet', type: 'PURCHASE' },

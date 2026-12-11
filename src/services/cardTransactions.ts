@@ -7,6 +7,7 @@ const DUPLICATE_FIELD_LABEL_KEY: Record<DuplicateField, string> = {
   date: 'dupFieldDate',
   card: 'dupFieldCard',
   installment: 'dupFieldInstallment',
+  name: 'dupFieldName',
 };
 
 /** "QUADRADO DE RIO · R$ 12,00 · 08/10 — coincidem valor e dia" */

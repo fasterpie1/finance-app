@@ -146,7 +146,18 @@ export function buildCategoryOptions(
   // acento para o fim e as categorias criadas pela conta viriam todas depois das fixas.
   const collator = new Intl.Collator(locale, { sensitivity: 'base' });
   return [
-    ...(Object.keys(BILL_CATEGORY_LABELS) as BillCategory[]).map((category) => ({ value: category, label: builtInLabel(category) })),
+    // Quem já criou "Viagem" por conta própria continua só com a dela, sem duas "Viagem" na lista.
+    ...(Object.keys(BILL_CATEGORY_LABELS) as BillCategory[])
+      .filter((category) => !customCategories.some((custom) => normalizeLabel(custom.label) === normalizeLabel(BILL_CATEGORY_LABELS[category])))
+      .map((category) => ({ value: category, label: builtInLabel(category) })),
     ...customCategories.map((category) => ({ value: category.id, label: category.label })),
   ].sort((a, b) => collator.compare(a.label, b.label));
+}
+
+/** Categoria fixa que a conta já tinha criado com o mesmo nome (ex.: "Viagem"): usa a da conta. */
+export function preferCustomCategory(category: CategoryId, customCategories: CustomCategory[]): CategoryId {
+  const label = BILL_CATEGORY_LABELS[category as BillCategory];
+  if (!label) return category;
+  const custom = customCategories.find((item) => normalizeLabel(item.label) === normalizeLabel(label));
+  return custom ? custom.id : category;
 }

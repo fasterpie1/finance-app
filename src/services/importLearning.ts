@@ -1,4 +1,4 @@
-import type { BudgetMonth, CategoryId } from '../types';
+import { getMonthIndex, type BudgetMonth, type CategoryId } from '../types';
 import { normalizeChargeName } from './recurringCharges';
 
 /**
@@ -25,10 +25,20 @@ export function learningKey(name: string): string {
   return tokens.slice(0, 4).join(' ');
 }
 
-/** Junta lançamentos de cartão e contas de todos os meses, do mais antigo ao mais recente. */
-export function collectLearningSamples(months: BudgetMonth[]): LearningSample[] {
+/**
+ * Junta lançamentos de cartão e contas, do mês mais antigo ao mais recente. Meses futuros ficam de
+ * fora: lá só existem parcelas projetadas, que repetem a categoria antiga e apagariam a correção
+ * que a pessoa acabou de fazer.
+ */
+export function collectLearningSamples(months: BudgetMonth[], now = new Date()): LearningSample[] {
   const samples: LearningSample[] = [];
-  months.forEach((month) => {
+  const nowKey = now.getFullYear() * 12 + now.getMonth();
+  const ordered = months
+    .map((month) => ({ month, key: Number(month.year) * 12 + getMonthIndex(month.name) }))
+    .filter(({ key }) => Number.isFinite(key) && key <= nowKey)
+    .sort((a, b) => a.key - b.key)
+    .map(({ month }) => month);
+  ordered.forEach((month) => {
     (month.creditCardInvoices ?? []).forEach((invoice) => {
       invoice.transactions.forEach((transaction) => {
         if (!transaction.category || transaction.type === 'PAYMENT' || transaction.type === 'REFUND' || transaction.type === 'FEE') return;
@@ -43,30 +53,16 @@ export function collectLearningSamples(months: BudgetMonth[]): LearningSample[] 
 }
 
 /**
- * Uma escolha já basta para aprender. Havendo mais de uma categoria para o mesmo lugar, ganha a
- * mais usada; empate fica com a mais recente (a correção que a pessoa fez por último).
+ * Uma escolha já basta para aprender, e a última escolha manda: se a pessoa corrigiu "Decolar" de
+ * Transporte para Viagem, a correção vale daqui em diante, mesmo que antes houvesse mais Transporte.
  */
 export function learnFromSamples(samples: LearningSample[]): Map<string, CategoryId> {
-  const votes = new Map<string, Map<CategoryId, { count: number; last: number }>>();
-  samples.forEach((sample, order) => {
+  const learned = new Map<string, CategoryId>();
+  samples.forEach((sample) => {
     const key = learningKey(sample.name);
     if (key.length < 3) return;
-    const byCategory = votes.get(key) ?? new Map<CategoryId, { count: number; last: number }>();
-    const current = byCategory.get(sample.category) ?? { count: 0, last: -1 };
-    byCategory.set(sample.category, { count: current.count + 1, last: order });
-    votes.set(key, byCategory);
-  });
-  const learned = new Map<string, CategoryId>();
-  votes.forEach((byCategory, key) => {
-    let best: CategoryId | null = null;
-    let bestScore = { count: -1, last: -1 };
-    byCategory.forEach((score, category) => {
-      if (score.count > bestScore.count || (score.count === bestScore.count && score.last > bestScore.last)) {
-        best = category;
-        bestScore = score;
-      }
-    });
-    if (best) learned.set(key, best);
+    learned.delete(key);
+    learned.set(key, sample.category);
   });
   return learned;
 }

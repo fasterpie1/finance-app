@@ -42,7 +42,7 @@ describe('lista de categorias do seletor', () => {
     // Ordenar por código de caractere jogaria 'Água' para o fim e deixaria a categoria da conta
     // sempre depois das fixas; o collator do idioma é o que faz a lista ser a que se procura.
     expect(labels.slice(0, 4)).toEqual(['Academia', 'Água', 'Alimentação', 'Aluguel']);
-    expect(labels).toHaveLength(20);
+    expect(labels).toHaveLength(21);
   });
 });
 
@@ -93,7 +93,7 @@ describe('categorias da conta', () => {
 
   it('excluir tira da lista e deixa o lançamento antigo sem categoria', () => {
     const owner = account('exclusao');
-    const created = createCustomCategory(owner, 'Viagem');
+    const created = createCustomCategory(owner, 'Mudança');
     if (!created.ok) throw new Error('criação falhou');
 
     removeCustomCategory(owner, created.category.id);
