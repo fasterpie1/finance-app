@@ -199,3 +199,16 @@ describe('categoria das compras lidas localmente', () => {
     expect(prompt.split('\n')).toHaveLength(3);
   });
 });
+
+describe('resposta da IA sem envelope', () => {
+  beforeEach(() => groqCall.mockReset());
+  it('aceita {"1":"..."} sem a chave c, como o modelo devolve em produção', async () => {
+    groqCall.mockResolvedValue({ content: JSON.stringify({ 1: 'lazer', 2: 'alimentacao' }), truncated: false });
+    const csv = 'date,title,amount\n2026-11-20,Loja Alfa,"10,00"\n2026-11-19,Romanaobebidas,"54,00"\n2026-11-18,Loja Gama,"30,00"\n2026-11-17,Google One,"14,99"\n';
+    const result = await extractPurchasesFromText(csv, 10);
+    const byName = Object.fromEntries(result.purchases.map((item) => [item.name, item.category]));
+    expect(byName['Loja Alfa']).toBe('lazer');
+    expect(byName['Romanaobebidas']).toBe('alimentacao');
+    expect(byName['Google One']).toBe('assinatura');
+  });
+});

@@ -101,8 +101,14 @@ async function categorizeWithAi(purchases: LoosePurchase[]): Promise<LoosePurcha
         temperature: 0,
       });
       const match = response.content.match(/\{[\s\S]*\}/);
-      const parsed = match ? (JSON.parse(match[0]) as { c?: unknown }).c : undefined;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      const raw = match ? JSON.parse(match[0]) as Record<string, unknown> : undefined;
+      // O modelo às vezes devolve {"1":"..."} sem o envelope "c"; aceita os dois. Lista na ordem
+      // só vale se tiver exatamente um item por compra — senão as categorias escorregariam.
+      const inner = raw && 'c' in raw ? raw.c : raw;
+      const parsed = Array.isArray(inner)
+        ? (inner.length === chunk.length ? Object.fromEntries(inner.map((value, index) => [String(index + 1), value])) : undefined)
+        : inner;
+      if (!parsed || typeof parsed !== 'object') continue;
       Object.entries(parsed as Record<string, unknown>).forEach(([key, value]) => {
         const position = Number.parseInt(key, 10) - 1;
         const name = chunk[position];

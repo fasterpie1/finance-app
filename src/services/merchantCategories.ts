@@ -13,7 +13,7 @@ const MERCHANT_RULES: Array<{ pattern: RegExp; category: BillCategory }> = [
   { pattern: /amazon|magal|magazine ?luciza|mercado ?livre|shopee|aliexpress|shein|renner|riachuelo|casas ?bahia|americanas/, category: 'compras' },
   { pattern: /ifood|iqe|rappi|uber ?eats|restaurante|lanchonete|pizzaria|hamburgueria|burger|padaria|mercearia|supermerc|(^| )mercado( |$)|hortifruti|acougue|delivery|atacad|assai|cantina|confeitaria|empada|bufe|buffet|lanche|arcos dourados|mc ?donald|bobs|sorvet|cafeteria/, category: 'alimentacao' },
   { pattern: /uber|99 ?app|99 ?pop|cabify|passagem|posto|combust[ií]vel|gasolina|etanol|estacionamento|ped[aá]gio|metro|onibus|bilhete unico/, category: 'transporte' },
-  { pattern: /netflix|spotify|prime video|disney|hbo|globoplay|youtube|icloud|chatgpt|openai|assinatura/, category: 'assinatura' },
+  { pattern: /netflix|spotify|prime video|disney|hbo|globoplay|youtube|icloud|chatgpt|openai|assinatura|google one|apple\.com|apple com/, category: 'assinatura' },
   { pattern: /farmacia|droga|(^| )raia|odonto|dentist|panvel|pague menos|unimed|amil|hapvida|hospital|clinica|laboratorio|consulta/, category: 'saude' },
   { pattern: /escola|faculdade|curso|udemy|alura|cursinho|idiomas|livraria|livro/, category: 'educacao' },
   { pattern: /petshop|pet shop|veterinar|petz|cobasi|tutano/, category: 'pet' },
