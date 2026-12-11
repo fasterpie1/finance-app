@@ -811,6 +811,8 @@ export const CreditCardView: React.FC<Props> = ({
   };
 
   const masked = '••••';
+  // Sem parcelas em nenhum mês, a "Visão geral" ficava só com o título e um vazio embaixo.
+  const monthsWithInstallments = allMonths.filter((m) => m.bills.some((b) => b.type === 'parcela' && b.category !== 'financiamento'));
   const knownThirdPartyNames = getKnownThirdPartyNames(allMonths);
   const debitPixCents = debitPixBills.reduce((sum, bill) => sum + amountToCents(bill.amount), 0);
   const moneyTabs: Array<{ key: CardSection; label: string; cents: number; count: number }> = [
@@ -823,7 +825,10 @@ export const CreditCardView: React.FC<Props> = ({
   ];
 
   return (
-    <div className="theme-card-view" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div className="theme-card-view cc-layout" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* No computador: lista à esquerda, resumo (valores, ações, fatura, dívida) fixo à direita.
+          No celular os três blocos somem (display: contents) e a ordem continua a mesma. */}
+      <div className="cc-side cc-side-top">
       {/* Em cima, quanto sai por forma de pagamento. Embaixo, o que fazer: digitar uma compra ou importar a fatura. */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -896,6 +901,9 @@ export const CreditCardView: React.FC<Props> = ({
         </>
       )}
 
+      </div>
+
+      <div className="cc-main">
       {section === 'lancar' && (
         <>
       {/* Form */}
@@ -1055,14 +1063,15 @@ export const CreditCardView: React.FC<Props> = ({
         </div>
       )}
 
-      {section === 'fatura' && (
-        <>
+      </div>
+
+      {section === 'fatura' && monthsWithInstallments.length > 0 && (
+        <div className="cc-side cc-side-bottom">
       {/* Visão geral */}
       <div>
         <h3 style={{ margin: '0 0 10px', fontSize: 11, fontWeight: 600, color: '#8f8f8f', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{t('monthlyOverview')}</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          {allMonths
-            .filter((m) => m.bills.some((b) => b.type === 'parcela' && b.category !== 'financiamento'))
+          {monthsWithInstallments
             .map((m) => {
               const totalAmt = m.bills.filter((b) => b.type === 'parcela' && b.category !== 'financiamento').reduce((s, b) => s + b.amount, 0);
               const paid = m.bills.filter((b) => b.type === 'parcela' && b.category !== 'financiamento' && b.isPaid).reduce((s, b) => s + b.amount, 0);
@@ -1080,7 +1089,7 @@ export const CreditCardView: React.FC<Props> = ({
             })}
         </div>
       </div>
-        </>
+        </div>
       )}
     </div>
   );
