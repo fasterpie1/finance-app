@@ -117,6 +117,10 @@ const IconAI = () => (
   </svg>
 );
 
+function normalizeForMatch(value: string): string {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, embedded = false, quickPurchase = false, quickPrompt, onQuickPromptConsumed, calendarActions, onCommand, toolAnswers }) => {
   const { t, locale, formatMoney } = usePreferences();
   const [useToolAnswers] = useState(() => toolAnswers ?? isToolAnswersEnabled());
@@ -607,6 +611,12 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
           setMessages((prev) => [...prev, { role: 'assistant', content: command.response ?? 'Falta uma informação para preparar a compra.' }]);
           return;
         }
+      }
+      // "Conta fixa" dita pelo usuário vale mais que o palpite do modelo (que às vezes manda "mensal").
+      if (command.action === 'add_bill') {
+        const typedText = normalizeForMatch(msg);
+        if (/\bfix[ao]s?\b/.test(typedText)) command.billType = 'fixa';
+        else if (/\b(variavel|muda todo mes|valor muda)\b/.test(typedText)) command.billType = 'mensal';
       }
       const outcome = onCommand ? onCommand(command) : { kind: 'answer' as const, text: command.response ?? 'Não entendi esse pedido.' };
       if (outcome.kind === 'answer') {

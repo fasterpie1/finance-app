@@ -201,3 +201,19 @@ describe('pedido de mudança no planejador', () => {
     expect(parsePlannerOutput('{"consultas":[],"acao":true}')).toEqual({ calls: [], action: true });
   });
 });
+
+describe('análise e economia', () => {
+  it('pedido de análise sempre consulta categorias dos meses anteriores e gastos repetidos', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const replies = ['{"consultas":[{"nome":"resumo_mes","args":{"mes":"Novembro 2026"}}]}', '{"blocos":[{"tipo":"texto","texto":"ok"}]}'];
+    await answerWithTools(universe, [{ role: 'user', content: 'Faça uma análise: onde posso economizar?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
+    const system = String((sent[1].messages as Array<{ content: string }>)[0].content);
+    expect(system).toContain('gastos_por_categoria');
+    expect(system).toContain('candidatos_a_conta_fixa');
+    expect(system).toContain('ANÁLISE PEDIDA');
+  });
+  it('o planejador devolve pedido de mudança para as ações', async () => {
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'some com essa compra' }], async () => '{"consultas":[],"acao":true}', today);
+    expect(outcome).toEqual({ kind: 'action' });
+  });
+});
