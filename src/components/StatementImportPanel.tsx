@@ -9,7 +9,7 @@ import {
   extractPurchasesFromText,
 } from '../services/statementImport';
 import { fileToBase64, pdfToText, sniffStatementFile, statementTextFromFile, type StatementFileKind } from '../services/statementFiles';
-import { collectLearningSamples, learnFromSamples } from '../services/importLearning';
+import { collectLearningSamples, learnFromSamples, readImportCorrections, saveImportCorrections } from '../services/importLearning';
 import { pairRefunds } from '../services/refundPairing';
 import { preferCustomCategory, useCustomCategories } from '../services/customCategories';
 import { findPaymentCard, getPaymentCardLabel, type PaymentCard } from '../services/paymentCards';
@@ -143,13 +143,13 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       const outcome = detected.kind === 'image'
         ? await (async () => {
           const { base64, mimeType } = await fileToBase64(file, detected.mimeType);
-          return extractPurchasesFromImage(base64, mimeType, getMonthIndex(month), { learned });
+          return extractPurchasesFromImage(base64, mimeType, getMonthIndex(month), { learned, corrections: readImportCorrections(userId) });
         })()
         : await (async () => {
           // CSV já chega como texto: mesmo leitor do PDF, sem o peso do parser de PDF.
           const text = detected.kind === 'pdf' ? await pdfToText(file) : await statementTextFromFile(file);
           setStatementTotalCents(extractStatementTotalCents(text));
-          return extractPurchasesFromText(text, getMonthIndex(month), { learned });
+          return extractPurchasesFromText(text, getMonthIndex(month), { learned, corrections: readImportCorrections(userId) });
         })();
       const extracted = outcome.purchases;
       if (extracted.length === 0) {
@@ -168,7 +168,7 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
       setItems(pairRefunds(withAccountCategories, existingTransactions).map((p) => {
         const duplicateMatch = findDuplicateTransaction({ ...p, amountCents: Math.round(p.amount * 100) }, existingTransactions.filter((transaction) => !alreadyMatched.has(transaction.id)));
         if (duplicateMatch) alreadyMatched.add(duplicateMatch.transaction.id);
-        return { ...p, id: makeId(), selected: !duplicateMatch && p.type !== 'PAYMENT', duplicateMatch };
+        return { ...p, id: makeId(), selected: !duplicateMatch && p.type !== 'PAYMENT', duplicateMatch, suggestedCategory: p.category };
       }));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Erro ao processar arquivo';
@@ -194,6 +194,10 @@ export const StatementImportPanel = forwardRef<StatementImportPanelHandle, Props
 
   const handleConfirm = () => {
     const chosen = items.filter((i) => i.selected && i.name.trim() && i.amount > 0);
+    // O que a pessoa trocou na revisão vira regra dela para as próximas faturas.
+    saveImportCorrections(userId, chosen
+      .filter((i) => (i.type === 'PURCHASE' || i.type === 'INSTALLMENT') && i.suggestedCategory && i.category !== i.suggestedCategory)
+      .map((i) => ({ name: i.name, category: i.category })));
     const launchedSummary = {
       count: chosen.length,
       totalCents: chosen.reduce((sum, item) => {

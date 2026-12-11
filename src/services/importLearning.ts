@@ -1,5 +1,6 @@
 import { getMonthIndex, type BudgetMonth, type CategoryId } from '../types';
 import { normalizeChargeName } from './recurringCharges';
+import { readUserStorage, writeUserStorage } from './userStorage';
 
 /**
  * Aprendizado da importação: cada compra que a pessoa já lançou (e a categoria que ela deixou,
@@ -78,4 +79,34 @@ export function learningExamples(learned: Map<string, CategoryId> | undefined, l
   if (!learned || learned.size === 0) return '';
   const entries = [...learned.entries()].slice(-limit);
   return entries.map(([key, category]) => `${key} = ${category}`).join('; ');
+}
+
+/**
+ * Correções que a pessoa fez na revisão da importação ("isto é Viagem, não Transporte"). Valem mais
+ * que tudo: o histórico pode ter categoria que a IA escolheu sozinha no passado, a correção não.
+ */
+const CORRECTIONS_KEY = 'financa_import_corrections_v1';
+const MAX_CORRECTIONS = 400;
+
+export function readImportCorrections(userId: string | null): Map<string, CategoryId> {
+  try {
+    const raw = readUserStorage(userId, CORRECTIONS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return new Map();
+    return new Map(parsed.filter((entry): entry is [string, string] => Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string'));
+  } catch {
+    return new Map();
+  }
+}
+
+export function saveImportCorrections(userId: string | null, corrections: Array<{ name: string; category: CategoryId }>): void {
+  if (corrections.length === 0) return;
+  const current = readImportCorrections(userId);
+  corrections.forEach(({ name, category }) => {
+    const key = learningKey(name);
+    if (key.length < 3) return;
+    current.delete(key);
+    current.set(key, category);
+  });
+  writeUserStorage(userId, CORRECTIONS_KEY, JSON.stringify([...current.entries()].slice(-MAX_CORRECTIONS)));
 }

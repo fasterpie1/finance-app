@@ -73,7 +73,8 @@ function mergePurchases(existing: LoosePurchase[], incoming: LoosePurchase[]): L
  * O leitor local já trouxe as compras (CSV ou PDF reconhecido): a IA só escolhe a categoria de
  * cada nome. Pedido curto, sem risco de cortar a fatura no meio; se falhar, fica "compras".
  */
-async function categorizeWithAi(purchases: LoosePurchase[], learned?: Map<string, CategoryId>): Promise<LoosePurchase[]> {
+async function categorizeWithAi(purchases: LoosePurchase[], options: ExtractionOptions = {}): Promise<LoosePurchase[]> {
+  const learned = options.learned;
   const result = purchases.map((purchase) => ({ ...purchase }));
   const noHistory = new Map<string, CategoryId>();
   // Só compra e parcela têm categoria; estorno e pagamento ficam de fora.
@@ -84,8 +85,8 @@ async function categorizeWithAi(purchases: LoosePurchase[], learned?: Map<string
   const pending = new Map<string, LoosePurchase[]>();
   classifiable.forEach((purchase) => {
     // 0) O que a pessoa já escolheu para este estabelecimento vale mais que tudo.
-    const fromHistory = learnedCategoryFor(purchase.name, learned);
-    if (fromHistory) { purchase.category = fromHistory as LoosePurchase['category']; return; }
+    const trusted = trustedCategory(purchase.name, options);
+    if (trusted) { purchase.category = trusted as LoosePurchase['category']; return; }
     // Categoria que o próprio banco mandou no CSV ("Supermercados", "Restaurante") também ensina.
     const fromBank = purchase.bankCategory ? suggestCategory(purchase.bankCategory, noHistory) ?? bankCategoryGuess(purchase.bankCategory) : null;
     if (fromBank && (VALID_CATEGORIES as string[]).includes(fromBank)) { purchase.category = fromBank as LoosePurchase['category']; return; }
@@ -231,7 +232,7 @@ export async function extractPurchasesFromImage(
   options: ExtractionOptions = {},
 ): Promise<ExtractionOutcome> {
   const outcome = await extractFromImageRaw(imageBase64, mimeType, monthIndex);
-  return { ...outcome, purchases: applyLearned(outcome.purchases, options.learned) };
+  return { ...outcome, purchases: applyLearned(outcome.purchases, options) };
 }
 
 async function extractFromImageRaw(
@@ -266,14 +267,30 @@ async function extractFromImageRaw(
 export interface ExtractionOptions {
   /** Categorias que a pessoa já usou, por estabelecimento (ver importLearning). */
   learned?: Map<string, CategoryId>;
+  /** Correções feitas na revisão: valem mais que histórico e regra. */
+  corrections?: Map<string, CategoryId>;
+}
+
+/**
+ * Ordem de confiança da categoria: correção feita na revisão > categoria criada pela pessoa no
+ * histórico > regra fixa de marca (Decolar é Viagem) > histórico com categoria padrão (pode ter
+ * vindo de uma IA antiga) > nada (segue para banco/IA).
+ */
+function trustedCategory(name: string, options: ExtractionOptions): CategoryId | undefined {
+  const corrected = learnedCategoryFor(name, options.corrections);
+  if (corrected) return corrected;
+  const fromHistory = learnedCategoryFor(name, options.learned);
+  if (fromHistory && !(VALID_CATEGORIES as string[]).includes(fromHistory)) return fromHistory;
+  const fixed = suggestCategory(name, new Map());
+  if (fixed && (VALID_CATEGORIES as string[]).includes(fixed)) return fixed;
+  return fromHistory;
 }
 
 /** Depois da IA, o histórico da pessoa ainda corrige a categoria de quem ela já conhece. */
-function applyLearned(purchases: LoosePurchase[], learned?: Map<string, CategoryId>): LoosePurchase[] {
-  if (!learned || learned.size === 0) return purchases;
+function applyLearned(purchases: LoosePurchase[], options: ExtractionOptions): LoosePurchase[] {
   return purchases.map((purchase) => {
     if (purchase.type !== 'PURCHASE' && purchase.type !== 'INSTALLMENT') return purchase;
-    const category = learnedCategoryFor(purchase.name, learned);
+    const category = trustedCategory(purchase.name, options);
     return category ? { ...purchase, category: category as LoosePurchase['category'] } : purchase;
   });
 }
@@ -304,7 +321,7 @@ export async function extractPurchasesFromText(
   options: ExtractionOptions = {},
 ): Promise<ExtractionOutcome> {
   const outcome = await extractFromTextRaw(statementText, monthIndex, options);
-  return { ...outcome, purchases: applyLearned(outcome.purchases, options.learned) };
+  return { ...outcome, purchases: applyLearned(outcome.purchases, options) };
 }
 
 async function extractFromTextRaw(
@@ -322,7 +339,7 @@ async function extractFromTextRaw(
   // Formato conhecido (CSV de banco, PDF do Nubank): a lista local é completa e exata, então a IA
   // não relê a fatura inteira — só dá categoria. Mais rápido, mais barato e sem compras dobradas.
   if (localListIsComplete(statementText, fallback, source)) {
-    return { purchases: await categorizeWithAi(fallback, options.learned), complete: true, kind: guessKind(statementText) };
+    return { purchases: await categorizeWithAi(fallback, options), complete: true, kind: guessKind(statementText) };
   }
   let extracted: LoosePurchase[] = [];
   let complete = true;
@@ -351,7 +368,7 @@ async function extractFromTextRaw(
   const merged = mergePurchases([...extracted], fallback);
   const onlyLocal = merged.filter((purchase) => fallback.includes(purchase) && purchase.category === 'compras');
   if (onlyLocal.length > 0) {
-    const categorized = await categorizeWithAi(onlyLocal, options.learned);
+    const categorized = await categorizeWithAi(onlyLocal, options);
     onlyLocal.forEach((purchase, index) => { purchase.category = categorized[index].category; });
   }
   return { purchases: merged, complete, kind };

@@ -24,6 +24,8 @@ export interface ExtractedPurchase {
   /** O usuário confirmou que é outra compra, apesar de bater com algo já lançado. */
   duplicateConfirmed?: boolean;
   cardLast4?: string;
+  /** Categoria que a importação sugeriu; diferente da final = a pessoa corrigiu. */
+  suggestedCategory?: CategoryId;
   /** Compra que este estorno devolve (ver refundPairing). */
   refundOf?: { name: string; date?: string; launched: boolean };
   /** Categoria escrita pelo banco no CSV ("Supermercados"); ajuda a escolher a nossa. */

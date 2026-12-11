@@ -286,13 +286,17 @@ describe('outros bancos e aprendizado', () => {
 
   it('o histórico da pessoa vale mais que regra e IA, e vai como exemplo para a IA', async () => {
     groqCall.mockResolvedValue({ content: JSON.stringify({ 1: 'lazer' }), truncated: false });
-    const learned = new Map([['romanaobebidas', 'alimentacao'], ['posto de gasolina boug', 'lazer']]);
-    const csv = 'date,title,amount\n2026-11-20,Posto de Gasolina Boug,"100,00"\n2026-11-19,ROMANAOBEBIDAS,"54,00"\n2026-11-18,Loja Desconhecida,"20,00"\n2026-11-17,Loja Outra,"5,00"\n';
-    const result = await extractPurchasesFromText(csv, 10, { learned });
+    const learned = new Map([['romanaobebidas', 'alimentacao'], ['posto de gasolina boug', 'lazer'], ['decolar', 'transporte'], ['amazon', 'cat_minha']]);
+    const corrections = new Map([['posto de gasolina boug', 'lazer']]);
+    const csv = 'date,title,amount\n2026-11-20,Posto de Gasolina Boug,"100,00"\n2026-11-19,ROMANAOBEBIDAS,"54,00"\n2026-11-18,Loja Desconhecida,"20,00"\n2026-11-17,Loja Outra,"5,00"\n2026-11-16,DECOLAR,"210,00"\n2026-11-15,AMAZON BR,"59,90"\n';
+    const result = await extractPurchasesFromText(csv, 10, { learned, corrections });
     const byName = Object.fromEntries(result.purchases.map((item) => [item.name, item.category]));
     expect(byName['Posto de Gasolina Boug']).toBe('lazer');
     expect(byName.ROMANAOBEBIDAS).toBe('alimentacao');
     expect(byName['Loja Desconhecida']).toBe('lazer');
+    // Histórico com categoria padrão perde para a regra da marca; categoria criada pela pessoa, não.
+    expect(byName.DECOLAR).toBe('viagem');
+    expect(byName['AMAZON BR']).toBe('cat_minha');
     const system = String((groqCall.mock.calls[0] as unknown as [{ messages: Array<{ content: string }> }])[0].messages[0].content);
     expect(system).toContain('romanaobebidas = alimentacao');
   });
