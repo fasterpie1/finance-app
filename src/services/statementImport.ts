@@ -73,9 +73,36 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
 
-async function runRound(request: Record<string, unknown>, canDegrade: boolean): Promise<ExtractionResult | null> {
+const JSON_GENERATION_FAILED = /failed to generate json|failed_generation|json_validate_failed/i;
+
+/** Mensagem que a pessoa vê quando a IA não conseguiu montar a lista de compras. */
+export const FRIENDLY_EXTRACTION_ERROR = 'A IA não conseguiu ler esta fatura de uma vez. Tente de novo; se repetir, envie um print das compras ou o arquivo CSV da fatura.';
+
+function errorMessage(error: unknown): string {
+  return typeof (error as { message?: unknown })?.message === 'string' ? (error as { message: string }).message : String(error);
+}
+
+async function extractOnce(request: Record<string, unknown>): Promise<ExtractionResult> {
   try {
     return await extractWithGroq(request);
+  } catch (error) {
+    if (!JSON_GENERATION_FAILED.test(errorMessage(error))) throw error;
+    // Fatura longa às vezes estoura o formato JSON estrito da Groq. Sem o modo estrito o modelo
+    // ainda devolve JSON, e o leitor aceita o objeto mesmo com texto em volta.
+    const loose = { ...request };
+    delete loose.response_format;
+    try {
+      return await extractWithGroq(loose);
+    } catch (retryError) {
+      if (JSON_GENERATION_FAILED.test(errorMessage(retryError))) throw new Error(FRIENDLY_EXTRACTION_ERROR);
+      throw retryError;
+    }
+  }
+}
+
+async function runRound(request: Record<string, unknown>, canDegrade: boolean): Promise<ExtractionResult | null> {
+  try {
+    return await extractOnce(request);
   } catch (error) {
     // Numa continuação, o limite por minuto da Groq pode barrar o pedido extra. Havendo
     // lançamentos já lidos, devolve null em vez de descartar a importação inteira.

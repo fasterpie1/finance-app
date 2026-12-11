@@ -719,6 +719,45 @@ export function useDashboard(userId: string | null = null) {
     });
   }, []);
 
+  // ====== LIMPAR / EXCLUIR UM MÊS ======
+  // Só o mês escolhido muda; os outros (inclusive parcelas que caem neles) ficam como estão.
+  const clearMonth = useCallback((monthId: string) => {
+    setMonths((prev) => prev.map((month) => (month.id !== monthId ? month : {
+      id: month.id,
+      name: month.name,
+      year: month.year,
+      income: 0,
+      incomeSources: [],
+      bills: [],
+      creditCardInvoices: [],
+      reimbursementReceipts: [],
+      savingsGoal: 0,
+      savingsGoalMode: 'auto',
+      savedAmount: 0,
+      // Os ids dos lembretes apontam para eventos que continuam no Google Agenda.
+      creditCardCalendarEventId: month.creditCardCalendarEventId,
+      creditCardCalendarEventIds: month.creditCardCalendarEventIds,
+    })));
+  }, []);
+
+  /** Exclui o mês como uma aba de planilha. O último mês que sobrar não pode ser excluído. */
+  const deleteMonth = useCallback((monthId: string) => {
+    setMonths((prev) => {
+      if (prev.length <= 1 || !prev.some((month) => month.id === monthId)) return prev;
+      const sorted = sortMonths(prev);
+      const index = sorted.findIndex((month) => month.id === monthId);
+      const neighbor = sorted[index - 1] ?? sorted[index + 1];
+      if (neighbor) setSelectedMonthId((current) => (current === monthId ? neighbor.id : current));
+      return prev.filter((month) => month.id !== monthId);
+    });
+  }, []);
+
+  /** Desfazer: devolve a lista de meses e o mês aberto como estavam antes. */
+  const restoreMonths = useCallback((snapshot: BudgetMonth[], selectedId: string) => {
+    setMonths(snapshot);
+    setSelectedMonthId(selectedId);
+  }, []);
+
   // ====== META DE ECONOMIA ======
   const updateSavingsGoal = useCallback(
     (goal: number) => {
@@ -1267,6 +1306,9 @@ export function useDashboard(userId: string | null = null) {
     selectedMonth,
     selectedMonthId,
     selectMonth,
+    clearMonth,
+    deleteMonth,
+    restoreMonths,
     billsSorted,
     fixedBills,
     debitPixBills,

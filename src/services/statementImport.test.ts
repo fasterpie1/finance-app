@@ -89,3 +89,24 @@ describe('orçamento de tokens de saída na importação', () => {
     expect(outcome.purchases.map((p) => p.method)).toEqual(['pix', 'debito', 'boleto']);
   });
 });
+
+describe('falha de JSON estrito da Groq', () => {
+  beforeEach(() => groqCall.mockReset());
+
+  it('tenta de novo sem o modo estrito e aproveita a resposta', async () => {
+    groqCall
+      .mockRejectedValueOnce(new Error("Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details."))
+      .mockResolvedValueOnce({ content: `Aqui está: ${JSON.stringify({ p: [['SUBWAY', 45.9, 1, 1, 'alimentacao', 'c', '18/09', '']] })}`, truncated: false });
+    const outcome = await extractPurchasesFromText('Texto de fatura sem formato local reconhecível.');
+    expect(groqCall.mock.calls[1][0].response_format).toBeUndefined();
+    expect(outcome.purchases.map((purchase) => purchase.name)).toEqual(['SUBWAY']);
+  });
+
+  it('se falhar de novo, mostra mensagem em português', async () => {
+    const strictFailure = () => new Error("Failed to generate JSON. Please adjust your prompt. See 'failed_generation' for more details.");
+    groqCall.mockRejectedValueOnce(strictFailure()).mockRejectedValueOnce(strictFailure());
+    const failure = await extractPurchasesFromText('Texto de fatura sem formato local reconhecível.').catch((error: Error) => error);
+    expect(groqCall.mock.calls.length).toBe(2);
+    expect(String((failure as Error).message)).toContain('A IA não conseguiu ler esta fatura de uma vez');
+  });
+});

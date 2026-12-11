@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useLayoutEffect, useId } from 'react';
 import { useDashboard } from './store/useDashboard';
+import { MonthDangerZone, MonthUndoToast } from './components/MonthDangerZone';
 import { AppOpeningAnimation } from './components/AppOpeningAnimation';
 import { GooeyFab } from './components/GooeyFab';
 import { LiquidNavIndicator } from './components/LiquidNavIndicator';
@@ -40,7 +41,7 @@ import { billReminderInput, invoiceReminderInput } from './services/calendarRemi
 import { findOrCreatePaymentCard, findPaymentCard, getCardDueDay, getPaymentCardLabel, groupInvoicesByCard, resolveBillCardId, setPaymentCardDueDay, usePaymentCards } from './services/paymentCards';
 import { type AssistantUniverse } from './services/assistantContext';
 import { findCategoryId, planAssistantCommand, type AssistantCommand, type AssistantCommandHost } from './services/assistantCommands';
-import { type Bill, MONTH_NAMES, getMonthIndex } from './types';
+import { type Bill, type BudgetMonth, MONTH_NAMES, getMonthIndex } from './types';
 import { amountToCents, centsToAmount, getBillPersonalAmountCents, getCardCharges, getCardTotalWithPendingBillsCents, splitAmountEqually } from './services/cardTransactions';
 import { safeSetItem } from './services/safeStorage';
 import { getAppUpdate, watchAppUpdate } from './services/appVersion';
@@ -330,6 +331,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [quickPrompt, setQuickPrompt] = useState<string | null>(null);
   const statementImportRef = useRef<StatementImportPanelHandle>(null);
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
+  // Cópia dos meses antes de limpar/excluir, para o "Desfazer" dos 10 segundos.
+  const [monthUndo, setMonthUndo] = useState<{ text: string; snapshot: BudgetMonth[]; selectedId: string } | null>(null);
+  const closeMonthUndo = useCallback(() => setMonthUndo(null), []);
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const keyboardOpen = useKeyboardOpen();
   const [theme, setTheme] = useState<'dark' | 'light'>(loadTheme);
@@ -1615,6 +1619,22 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             })}
 
             {/* Footer */}
+            <MonthDangerZone
+              key={db.selectedMonthId}
+              month={db.selectedMonth}
+              canDelete={db.months.length > 1}
+              hideValues={hideValues}
+              formatMoney={formatCurrency}
+              onClear={() => {
+                setMonthUndo({ text: `${db.selectedMonth.name} ${db.selectedMonth.year} foi limpo.`, snapshot: db.months, selectedId: db.selectedMonthId });
+                db.clearMonth(db.selectedMonthId);
+              }}
+              onDelete={() => {
+                setMonthUndo({ text: `${db.selectedMonth.name} ${db.selectedMonth.year} foi excluído.`, snapshot: db.months, selectedId: db.selectedMonthId });
+                db.deleteMonth(db.selectedMonthId);
+              }}
+            />
+
             <footer className="app-footer" style={{ textAlign: 'center', fontSize: 10, color: '#7a7a7a', paddingTop: 10, borderTop: '1px solid #111', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
                 <span style={{ color: db.syncError ? '#ef4444' : undefined }}>{db.syncError || (userId ? t('savedToCloud') : t('savedAutomatically'))}</span>
@@ -1641,6 +1661,15 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               </button>
             </footer>
           </>
+        )}
+
+        {monthUndo && (
+          <MonthUndoToast
+            key={monthUndo.text + monthUndo.selectedId}
+            text={monthUndo.text}
+            onUndo={() => { db.restoreMonths(monthUndo.snapshot, monthUndo.selectedId); setMonthUndo(null); }}
+            onClose={closeMonthUndo}
+          />
         )}
 
         <div className={tab === 'chat' ? undefined : 'chat-offscreen'}>
