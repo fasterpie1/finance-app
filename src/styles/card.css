@@ -103,3 +103,38 @@ body[data-theme='light'] .theme-card-view .cc-card-group { background: #fff; bor
 body[data-theme='light'] .theme-card-view .cc-card-group > .theme-card-due-setting { background: transparent !important; }
 body[data-theme='light'] .theme-card-view .cc-card-group > .theme-card-due-setting strong { color: #111827 !important; }
 body[data-theme='light'] .theme-card-view .cc-card-group .cc-tx-list { border-top-color: #f0f1f4; }
+
+/* ─── Tela de Assinaturas (card "Assinaturas" do Início) ─── */
+.subs-total { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 18px; }
+.subs-total strong { font-size: clamp(34px, 9vw, 44px); font-weight: 750; letter-spacing: -0.045em; color: #f2f2f2; font-variant-numeric: tabular-nums; }
+.subs-total-meta { font-size: 13px; color: #9a9a9a; }
+.subs-total-change { font-size: 13px; color: #9a9a9a; }
+.subs-total-change.is-bad { color: #f87171; }
+.subs-total-change.is-good { color: #34d399; }
+.subs-list { list-style: none; margin: 0; padding: 2px 16px; border: 1px solid #1e1e1e; border-radius: 22px; background: #111; }
+.subs-list li { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-bottom: 1px solid #1c1c1c; }
+.subs-list li:last-child { border-bottom: 0; }
+.subs-list.is-muted { opacity: 0.75; }
+.subs-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; background: color-mix(in srgb, #e879f9 16%, #161616); color: #e879f9; font-weight: 700; }
+.subs-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.subs-main strong { font-size: 14px; color: #ececec; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subs-main small { font-size: 12px; color: #9a9a9a; }
+.subs-value { font-size: 14px; font-weight: 700; color: #ececec; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.subs-missing { margin-top: 18px; }
+.subs-open-card { display: block; width: 100%; margin-top: 18px; min-height: 44px; border: 1px solid #2f2f2f; border-radius: 999px; background: transparent; color: #ededed; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+body[data-theme='light'] .subs-total strong, body[data-theme='light'] .subs-main strong, body[data-theme='light'] .subs-value { color: #111827 !important; }
+body[data-theme='light'] .subs-list { background: #fff; border-color: #e5e7eb; }
+body[data-theme='light'] .subs-list li { border-bottom-color: #f0f1f4; }
+body[data-theme='light'] .subs-mark { background: #fae8ff; color: #a21caf; }
+body[data-theme='light'] .subs-open-card { border-color: #d1d5db; color: #111827; }
+.cc-fixed-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: rgba(232, 121, 249, 0.12); color: #e879f9; font-size: 10px; font-weight: 650; white-space: nowrap; }
+body[data-theme='light'] .theme-card-view .cc-fixed-badge { background: #fae8ff; color: #a21caf !important; }
+
+/* Formulário de compra manual estreito (janela no celular): forma de pagamento e cartão lado a lado,
+   dia embaixo — antes os três apertados cortavam "Cartão" e "Sem cartão". */
+@media (max-width: 560px) {
+  .cc-form-payment-row { grid-template-columns: 1fr 1fr !important; }
+  .cc-form-payment-row > :last-child:nth-child(3) { grid-column: 1 / -1; }
+}
+.quick-entry-manual .cc-form-payment-row { grid-template-columns: 1fr 1fr !important; }
+.quick-entry-manual .cc-form-payment-row > :last-child:nth-child(3) { grid-column: 1 / -1; }

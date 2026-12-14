@@ -3,7 +3,7 @@ import { useModalA11y } from '../hooks/useModalA11y';
 import { usePreferences } from '../i18n';
 import { SavedWave } from './SavedWave';
 
-export type QuickEntryMode = 'home' | 'assistant' | 'invoice';
+export type QuickEntryMode = 'home' | 'assistant' | 'invoice' | 'manual';
 
 interface Props {
   open: boolean;
@@ -14,6 +14,8 @@ interface Props {
   invoiceWaveInFullScreen?: boolean;
   assistantContent?: ReactNode;
   invoiceContent?: ReactNode;
+  /** Formulário de compra manual (o mesmo da aba Cartão). */
+  manualContent?: ReactNode;
   onClose: () => void;
   onModeChange: (mode: QuickEntryMode) => void;
   onAskAssistant: (prompt: string) => void;
@@ -29,6 +31,8 @@ const copy = {
     examples: ['R$ 35,90 de almoço no débito', 'R$ 120 no mercado no C6'],
     invoice: 'Importar fatura',
     invoiceTitle: 'Fatura ou Pix',
+    manualTitle: 'Compra manual',
+    manualDescription: 'Lance uma compra no cartão ou no débito/Pix, à vista ou parcelada, e diga de quem é.',
     describeInstead: 'Prefere descrever a compra para a IA?',
     invoiceAction: 'Print ou arquivo da fatura / Pix',
     invoiceDescription: 'Envie um print, PDF ou CSV da fatura do cartão — ou do extrato do banco, com seus Pix e compras no débito. Você confere tudo antes de lançar.',
@@ -41,6 +45,8 @@ const copy = {
   en: {
     title: 'New transaction',
     invoiceTitle: 'Statement or Pix',
+    manualTitle: 'Manual entry',
+    manualDescription: 'Add a card or debit/Pix purchase, one-off or in installments, and say whose it is.',
     describeInstead: 'Rather describe the purchase to the AI?',
     description: 'Tell the assistant what you bought. It will prepare the transaction for you to review before saving.',
     placeholder: 'E.g. R$ 48.90 for lunch, debit, food',
@@ -65,6 +71,7 @@ export function QuickEntrySheet({
   invoiceWaveInFullScreen = false,
   assistantContent,
   invoiceContent,
+  manualContent,
   onClose,
   onModeChange,
   onAskAssistant,
@@ -105,13 +112,13 @@ export function QuickEntrySheet({
         <div className="quick-entry-heading">
           <div>
             <span className="quick-entry-eyebrow">finança pessoal</span>
-            <h2 id="quick-entry-title">{mode === 'invoice' ? text.invoiceTitle : text.title}</h2>
+            <h2 id="quick-entry-title">{mode === 'invoice' ? text.invoiceTitle : mode === 'manual' ? text.manualTitle : text.title}</h2>
           </div>
           <div className="quick-entry-heading-actions">
             <button type="button" className="settings-icon-button" onClick={closeAndReset} aria-label={text.close}>×</button>
           </div>
         </div>
-        <p className="quick-entry-description">{mode === 'invoice' ? text.invoiceDescription : text.description}</p>
+        <p className="quick-entry-description">{mode === 'invoice' ? text.invoiceDescription : mode === 'manual' ? text.manualDescription : text.description}</p>
         {savedBatch ? (
           <div
             aria-hidden={invoiceWaveInFullScreen || undefined}
@@ -129,7 +136,12 @@ export function QuickEntrySheet({
           </div>
         ) : successMessage && <p key={successMessage} className="quick-entry-success is-wave" role="status">{successMessage}</p>}
         {/* "Fatura ou Pix": a janela mostra só o envio do print/arquivo; descrever para a IA fica num link. */}
-        {mode === 'invoice' ? (
+        {mode === 'manual' ? (
+          <>
+            <div className="quick-entry-embedded-content quick-entry-manual">{manualContent}</div>
+            <button type="button" className="quick-entry-switch" onClick={() => onModeChange('home')}>{text.describeInstead}</button>
+          </>
+        ) : mode === 'invoice' ? (
           <>
             <div className="quick-entry-embedded-content">{invoiceContent}</div>
             <button type="button" className="quick-entry-switch" onClick={() => onModeChange('home')}>{text.describeInstead}</button>

@@ -3,6 +3,7 @@ import { useDashboard } from './store/useDashboard';
 import { MonthDangerZone, MonthUndoToast } from './components/MonthDangerZone';
 import { AppOpeningAnimation } from './components/AppOpeningAnimation';
 import { GooeyFab } from './components/GooeyFab';
+import { SubscriptionsView } from './components/SubscriptionsView';
 import { LiquidNavIndicator } from './components/LiquidNavIndicator';
 import { RollingNumber } from './components/RollingNumber';
 import { SummaryCard } from './components/SummaryCard';
@@ -307,6 +308,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   // Tela "Gastos do mês", aberta pelo resumo do mês; trocar de aba volta ao dashboard normal.
   const [spendingViewOpen, setSpendingViewOpen] = useState(false);
   if (tab !== 'dashboard' && spendingViewOpen) setSpendingViewOpen(false);
+  // Tela só de assinaturas, aberta pelo card "Assinaturas" do Início.
+  const [subscriptionsViewOpen, setSubscriptionsViewOpen] = useState(false);
+  if (tab !== 'dashboard' && subscriptionsViewOpen) setSubscriptionsViewOpen(false);
   const celebratedPaidMonths = useRef(new Set<string>());
   const [paymentCelebrationKey, setPaymentCelebrationKey] = useState(0);
   // Direção da troca de aba: a tela nova desliza a partir do lado da aba tocada.
@@ -325,8 +329,6 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const fabTriggerRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const [quickEntryMode, setQuickEntryMode] = useState<QuickEntryMode>('home');
-  // Pedido para o Cartão abrir numa seção (ex.: "Compra manual" no + abre o formulário de lançar).
-  const [cardSectionRequest, setCardSectionRequest] = useState<{ section: 'lancar' | 'fatura'; nonce: number } | null>(null);
   const [quickEntrySuccess, setQuickEntrySuccess] = useState<string | null>(null);
   const [quickEntryBatch, setQuickEntryBatch] = useState<{ id: number; count: number; totalCents: number; source: 'invoice' | 'expense' } | null>(null);
   const [invoiceWaveFullScreenId, setInvoiceWaveFullScreenId] = useState<number | null>(null);
@@ -516,11 +518,37 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   // Layout order
   const [layoutOrder, setLayoutOrder] = useState<SectionId[]>(loadLayoutOrder);
   const [editMode, setEditMode] = useState(false);
+  // Mesmas props para a aba Cartão e para a janela "Compra manual" (só o formulário).
+  const renderCardView = (key: string, extra: Partial<React.ComponentProps<typeof CreditCardView>>) => (
+    <CreditCardView
+      key={key}
+            userId={userId}
+            selectedMonthId={db.selectedMonthId}
+            onAddReimbursement={db.recordReimbursement} onRemoveReimbursement={db.undoReimbursement}
+            onReclassifyRecurring={(charge) => db.reclassifyRecurringCharges(charge.occurrences, 'assinatura')}
+            onRepeatCharge={repeatCharge}
+            selectedMonthName={db.selectedMonth.name} selectedMonthYear={db.selectedMonth.year}
+            creditCardInvoices={db.selectedMonth.creditCardInvoices ?? []} linkedFixedBills={linkedFixedBills} monthBills={db.selectedMonth.bills} allMonths={db.months}
+            debitPixBills={db.debitPixBills}
+            onTogglePaid={db.togglePaid} onSaveBill={db.saveBill} onDeleteBill={db.deleteBill}
+            onAddPurchase={db.addCreditCardPurchase} onAddPurchasesBatch={db.addCreditCardPurchasesBatch} getAffectedMonths={db.getAffectedMonths}
+            onImportInvoice={db.addCreditCardInvoice} onUpdateInvoice={db.updateCreditCardInvoice}
+            onClassifyTransactions={(transactionIds, category) => db.patchCreditCardTransactions(transactionIds, { category })}
+            onPayCreditCard={payCreditCardWithCalendar} onUnpayCreditCard={db.unpayCreditCard}
+            creditCardDueDay={db.selectedMonth.creditCardDueDay} onUpdateCreditCardDueDay={updateInvoiceDueDayWithCalendar}
+            invoiceCalendarEventId={db.selectedMonth.creditCardCalendarEventId} invoiceCalendarEventIds={db.selectedMonth.creditCardCalendarEventIds} onInvoiceCalendarReminder={(cardId) => void addInvoiceReminder(cardId)} invoiceCalendarReminderLoading={calendarWorkingId?.startsWith(`invoice:${db.selectedMonth.id}`) ?? false}
+            paymentCards={paymentCards}
+            hideValues={hideValues}
+      {...extra}
+    />
+  );
+  // "Compra manual" abre a janela com o formulário, sem sair da tela em que a pessoa está.
   const openManualPurchase = useCallback(() => {
-    setQuickEntryOpen(false);
-    setEditMode(false);
-    setTab('cartao');
-    setCardSectionRequest({ section: 'lancar', nonce: Date.now() });
+    setQuickEntryMode('manual');
+    setQuickEntrySuccess(null);
+    setQuickEntryBatch(null);
+    setQuickPrompt(null);
+    setQuickEntryOpen(true);
   }, []);
 
   // ─── DRAG TO REORDER STATE ───
@@ -1321,6 +1349,10 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             <ChatView key={userId ?? 'local'} embedded quickPurchase isActive={quickEntryOpen && quickEntryMode === 'assistant'} quickPrompt={quickPrompt} onQuickPromptConsumed={clearQuickPrompt} universe={assistantUniverse} userId={userId} calendarActions={calendarAssistantActions} onCommand={handleAssistantCommand} />
           </div>
         )}
+        manualContent={quickEntryOpen && quickEntryMode === 'manual' ? renderCardView(`manual:${db.selectedMonthId}`, {
+          formOnly: true,
+          onManualLaunched: (summary) => setQuickEntrySuccess(locale === 'en' ? `Added: ${summary}` : `Lançado: ${summary}`),
+        }) : null}
         invoiceContent={(
           <StatementImportPanel
             ref={statementImportRef}
@@ -1508,8 +1540,19 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
           <button type="button" onClick={db.addNextMonth} aria-label={t('addMonth')} style={{ background: 'transparent', border: '1px dashed #1e1e1e', borderRadius: 6, color: '#8b8b8b', cursor: 'pointer', padding: '5px 10px', minHeight: 44, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }} title={t('addMonth')}>+</button>
         </div>}
 
+        {/* ──── ASSINATURAS ──── */}
+        {tab === 'dashboard' && subscriptionsViewOpen && (
+          <SubscriptionsView
+            month={db.selectedMonth}
+            months={db.months}
+            hideValues={hideValues}
+            onBack={() => { setSubscriptionsViewOpen(false); scrollToWhenReady('month-overview'); }}
+            onOpenCard={() => { setSubscriptionsViewOpen(false); setTab('cartao'); }}
+          />
+        )}
+
         {/* ──── GASTOS DO MÊS ──── */}
-        {tab === 'dashboard' && spendingViewOpen && (
+        {tab === 'dashboard' && spendingViewOpen && !subscriptionsViewOpen && (
           <SpendingMonthView
             month={db.selectedMonth}
             months={db.months}
@@ -1525,7 +1568,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         )}
 
         {/* ──── DASHBOARD ──── */}
-        {tab === 'dashboard' && !spendingViewOpen && (
+        {tab === 'dashboard' && !spendingViewOpen && !subscriptionsViewOpen && (
           <>
             {/* Edit mode banner */}
             {editMode && (
@@ -1585,6 +1628,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               }}
               onOpenInstallments={() => { setTab('cartao'); setEditMode(false); scrollToWhenReady('installments-overview'); }}
               onOpenSpending={() => { setEditMode(false); setSpendingViewOpen(true); }}
+              onOpenSubscriptions={() => { setEditMode(false); setSubscriptionsViewOpen(true); }}
               onTogglePrivacy={togglePrivacy}
             />
             </div>
@@ -1706,29 +1750,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         <div className={tab === 'chat' ? undefined : 'chat-offscreen'}>
           <ChatView key={userId ?? 'local'} isActive={tab === 'chat' && !(quickEntryOpen && quickEntryMode === 'assistant')} quickPrompt={quickPrompt} onQuickPromptConsumed={clearQuickPrompt} universe={assistantUniverse} userId={userId} calendarActions={calendarAssistantActions} onCommand={handleAssistantCommand} />
         </div>
-        {tab === 'cartao' && (
-          <CreditCardView
-            key={db.selectedMonthId}
-            sectionRequest={cardSectionRequest}
-            userId={userId}
-            selectedMonthId={db.selectedMonthId}
-            onAddReimbursement={db.recordReimbursement} onRemoveReimbursement={db.undoReimbursement}
-            onReclassifyRecurring={(charge) => db.reclassifyRecurringCharges(charge.occurrences, 'assinatura')}
-            onRepeatCharge={repeatCharge}
-            selectedMonthName={db.selectedMonth.name} selectedMonthYear={db.selectedMonth.year}
-            creditCardInvoices={db.selectedMonth.creditCardInvoices ?? []} linkedFixedBills={linkedFixedBills} monthBills={db.selectedMonth.bills} allMonths={db.months}
-            debitPixBills={db.debitPixBills}
-            onTogglePaid={db.togglePaid} onSaveBill={db.saveBill} onDeleteBill={db.deleteBill}
-            onAddPurchase={db.addCreditCardPurchase} onAddPurchasesBatch={db.addCreditCardPurchasesBatch} getAffectedMonths={db.getAffectedMonths}
-            onImportInvoice={db.addCreditCardInvoice} onUpdateInvoice={db.updateCreditCardInvoice}
-            onClassifyTransactions={(transactionIds, category) => db.patchCreditCardTransactions(transactionIds, { category })}
-            onPayCreditCard={payCreditCardWithCalendar} onUnpayCreditCard={db.unpayCreditCard}
-            creditCardDueDay={db.selectedMonth.creditCardDueDay} onUpdateCreditCardDueDay={updateInvoiceDueDayWithCalendar}
-            invoiceCalendarEventId={db.selectedMonth.creditCardCalendarEventId} invoiceCalendarEventIds={db.selectedMonth.creditCardCalendarEventIds} onInvoiceCalendarReminder={(cardId) => void addInvoiceReminder(cardId)} invoiceCalendarReminderLoading={calendarWorkingId?.startsWith(`invoice:${db.selectedMonth.id}`) ?? false}
-            paymentCards={paymentCards}
-            hideValues={hideValues}
-          />
-        )}
+        {tab === 'cartao' && renderCardView(db.selectedMonthId, {})}
         {tab === 'cartao' && <InstallmentsOverview key={`installments:${db.selectedMonthId}`} month={db.selectedMonth} hideValues={hideValues} />}
         {tab === 'transactions' && (
           <TransactionsView month={db.selectedMonth} onAdd={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }} />

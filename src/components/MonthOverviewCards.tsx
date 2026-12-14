@@ -14,6 +14,8 @@ interface Props {
   onOpenCardCategories: () => void;
   onOpenInstallments: () => void;
   onOpenSpending: () => void;
+  /** Abre a tela só de assinaturas (sem ela, cai nos gastos do mês). */
+  onOpenSubscriptions?: () => void;
   /** Mostra/oculta os valores (o mesmo olho do topo), no centro dos quatro cards. */
   onTogglePrivacy: () => void;
 }
@@ -97,7 +99,7 @@ function Sparkline({ current, previous }: { current: number[]; previous: number[
  * Quatro atalhos abaixo do "Pode gastar" com o que está fora das contas fixas: fatura, parcelas,
  * assinaturas e o ritmo de gastos. Cada um leva para onde o detalhe já existe.
  */
-export function MonthOverviewCards({ month, months, hideValues, onOpenCardCategories, onOpenInstallments, onOpenSpending, onTogglePrivacy }: Props) {
+export function MonthOverviewCards({ month, months, hideValues, onOpenCardCategories, onOpenInstallments, onOpenSpending, onOpenSubscriptions, onTogglePrivacy }: Props) {
   const { locale, formatMoney, categoryColor, categoryLabel } = usePreferences();
   const text = copy[locale];
   const money = (cents: number) => formatMoney(centsToAmount(cents));
@@ -168,7 +170,7 @@ export function MonthOverviewCards({ month, months, hideValues, onOpenCardCatego
           <span className="month-overview-sub">{plans.length ? `${hideValues ? '••••' : money(projection[0])} ${text.thisMonth}` : text.noInstallments}</span>
         </Tile>
 
-        <Tile label={text.subscriptions} onClick={onOpenSpending} ariaLabel={`${text.subscriptions}: ${hideValues ? '••••' : money(subscriptions.cents)}. ${subscriptionChangeText}`}>
+        <Tile label={text.subscriptions} onClick={onOpenSubscriptions ?? onOpenSpending} ariaLabel={`${text.subscriptions}: ${hideValues ? '••••' : money(subscriptions.cents)}. ${subscriptionChangeText}`}>
           <span className="month-overview-value">{value(subscriptions.cents)}</span>
           <span className="month-overview-sub">{subscriptions.count ? text.subscriptionsCount(subscriptions.count) : text.noSubscriptions}</span>
           {subscriptionChangeText && <span className={`month-overview-sub${subscriptionChangeClass}`}>{subscriptionChangeText}</span>}

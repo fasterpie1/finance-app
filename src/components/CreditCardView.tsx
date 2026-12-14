@@ -9,7 +9,7 @@ import {
   getMonthIndex,
 } from '../types';
 import { type CreditCardPurchase, type MonthInfo } from '../store/useDashboard';
-import { amountToCents, centsToAmount, describeDuplicateMatch, formatTransactionDay, getBillPersonalAmountCents, getBillThirdPartyShares, getCardCharges, getCardTotalWithPendingBillsCents, getInvoiceTotalCents, getKnownThirdPartyNames, getOwnerLabel, getThirdPartyShares, getTransactionDay, isValidThirdPartyAllocation, isValidThirdPartyNames, setTransactionDay, sortInvoiceTransactions, splitAmountByShares, splitInvoicesByBills, splitAmountEqually } from '../services/cardTransactions';
+import { amountToCents, centsToAmount, describeDuplicateMatch, formatTransactionDay, getBillPersonalAmountCents, getBillThirdPartyShares, getCardBillMatches, getCardCharges, isOnCreditCardBill, getCardTotalWithPendingBillsCents, getInvoiceTotalCents, getKnownThirdPartyNames, getOwnerLabel, getThirdPartyShares, getTransactionDay, isValidThirdPartyAllocation, isValidThirdPartyNames, setTransactionDay, sortInvoiceTransactions, splitAmountByShares, splitInvoicesByBills, splitAmountEqually } from '../services/cardTransactions';
 import { findDuplicateTransaction } from '../services/transactionDuplicates';
 import { getCardDueDay, getInvoiceCardLabel, getPaymentCardLabel, groupInvoicesByCard, type PaymentCard, resolveBillCardId } from '../services/paymentCards';
 import { BillRow } from './BillRow';
@@ -31,6 +31,10 @@ import { SharedSplitEditor } from './SharedSplitEditor';
 interface Props {
   /** Pedido de fora para abrir uma seção (ex.: formulário de compra manual pelo botão +). */
   sectionRequest?: { section: 'lancar' | 'fatura'; nonce: number } | null;
+  /** Só o formulário de compra manual (usado na janela do botão +). */
+  formOnly?: boolean;
+  /** Chamado depois de lançar pelo formulário (a janela mostra a confirmação). */
+  onManualLaunched?: (summary: string) => void;
   userId: string | null;
   selectedMonthName: string;
   selectedMonthYear: number;
@@ -427,6 +431,12 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
     }
     return transaction.owner === filter;
   };
+  // Conta fixa/mensal no cartão (Netflix, academia…) que a fatura importada já trouxe: a conta some
+  // da lista para não contar duas vezes, então a linha do banco carrega o nome dela — na busca e na tela.
+  const transactionCardIds = new Map(invoices.flatMap((invoice) => invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)));
+  const fixedBillByTransaction = new Map(getCardBillMatches(monthBills.filter(isOnCreditCardBill), allTransactions, transactionCardIds)
+    .map(({ bill, transaction }) => [transaction.id, bill] as const));
+  const fixedKeywords = locale === 'en' ? ['fixed', 'monthly bill', 'bill'] : ['conta fixa', 'fixa', 'mensal', 'gasto fixo'];
   const normalizedQuery = normalizeCardQuery(query);
   const matchesQuery = (value: string | undefined) => !normalizedQuery || normalizeCardQuery(value ?? '').includes(normalizedQuery);
   const matchesTransactionQuery = (transaction: CreditCardTransaction) => [
@@ -434,8 +444,11 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
     transaction.thirdPartyName,
     ...getThirdPartyShares(transaction).map((share) => share.personName),
     transaction.category,
+    transaction.category ? categoryLabel(transaction.category) : undefined,
     transactionTypeLabels[locale][transaction.type],
     getOwnerLabel(transaction.owner),
+    fixedBillByTransaction.get(transaction.id)?.name,
+    ...(fixedBillByTransaction.has(transaction.id) ? fixedKeywords : []),
   ].some(matchesQuery);
   const transactions = sortInvoiceTransactions(allTransactions.filter(matchesFilter).filter(matchesTransactionQuery));
   const updateTransaction = (id: string, patch: Partial<CreditCardInvoice['transactions'][number]>, remove = false) => {
@@ -468,7 +481,9 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
     }
     return false;
   };
-  const pendingBillsOf = (bills: Bill[]): Bill[] => bills.filter(billMatchesFilter).filter((bill) => matchesQuery(bill.name));
+  const pendingBillsOf = (bills: Bill[]): Bill[] => bills.filter(billMatchesFilter).filter((bill) => [
+    bill.name, bill.category, categoryLabel(bill.category), ...(bill.type !== 'variavel' && bill.type !== 'parcela' ? fixedKeywords : []),
+  ].some(matchesQuery));
   const selectedMonthId = allMonths.find((month) => month.name === selectedMonthName && month.year === selectedMonthYear)?.id ?? '';
   // Um chip por pessoa nomeada; os que não têm valor no mês somem para não ocupar espaço.
   const ownerChips: OwnerChip[] = [
@@ -502,6 +517,12 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <strong className="cc-merchant" style={{ fontSize: 14, color: '#ececec' }}>{transaction.merchant}</strong>
               {transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1 && <span style={{ fontSize: 10, color: '#9a9a9a' }}>{typeLabel('parcela')} {transaction.installmentCurrent}/{transaction.installmentTotal}</span>}
+              {fixedBillByTransaction.has(transaction.id) && (
+                <span className="cc-fixed-badge" title={locale === 'en' ? 'Monthly bill charged on this card' : 'Conta fixa cobrada neste cartão'}>
+                  {locale === 'en' ? 'Fixed' : 'Conta fixa'}
+                  {normalizeCardQuery(fixedBillByTransaction.get(transaction.id)?.name ?? '') !== normalizeCardQuery(transaction.merchant) ? ` · ${fixedBillByTransaction.get(transaction.id)?.name}` : ''}
+                </span>
+              )}
               {/* "Compra" em toda linha era ruído: o rótulo só aparece no que foge do comum (estorno, tarifa…). */}
               {transaction.type !== 'PURCHASE' && !(transaction.type === 'INSTALLMENT' && transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1) && <span style={{ fontSize: 10, color: transaction.type === 'REFUND' ? '#34d399' : '#9a9a9a' }}>{transactionTypeLabels[locale][transaction.type]}</span>}
             </div>
@@ -681,7 +702,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
 }
 
 export const CreditCardView: React.FC<Props> = ({
-  sectionRequest, userId, selectedMonthName, selectedMonthYear, creditCardInvoices, debitPixBills, linkedFixedBills, monthBills, allMonths,
+  sectionRequest, formOnly, onManualLaunched, userId, selectedMonthName, selectedMonthYear, creditCardInvoices, debitPixBills, linkedFixedBills, monthBills, allMonths,
   onTogglePaid, onSaveBill, onDeleteBill, onAddPurchase, onAddPurchasesBatch, onImportInvoice, onUpdateInvoice, onClassifyTransactions, getAffectedMonths, onPayCreditCard, onUnpayCreditCard, creditCardDueDay, onUpdateCreditCardDueDay, hideValues,
   invoiceCalendarEventId, invoiceCalendarEventIds, onInvoiceCalendarReminder, invoiceCalendarReminderLoading, paymentCards,
   selectedMonthId, onAddReimbursement, onRemoveReimbursement, onReclassifyRecurring, onRepeatCharge,
@@ -781,7 +802,11 @@ export const CreditCardView: React.FC<Props> = ({
   // A conta que já mora na barra do cartão não precisa de uma segunda lista embaixo. Ali ficam só as
   // fixas vinculadas que o banco já cobrou — vieram na fatura importada e por isso não somam de novo.
   const pendingBillIds = new Set(charges.pendingBills.map((bill) => bill.id));
-  const unlistedLinkedBills = linkedFixedBills.filter((bill) => !pendingBillIds.has(bill.id));
+  // A fixa que a fatura importada já trouxe aparece na própria lista, com a etiqueta "Conta fixa";
+  // repetir ela aqui embaixo duplicava a mesma cobrança na tela.
+  const invoiceMatchedBillIds = new Set(getCardBillMatches(monthBills.filter(isOnCreditCardBill), creditCardInvoices.flatMap((invoice) => invoice.transactions),
+    new Map(creditCardInvoices.flatMap((invoice) => invoice.transactions.map((transaction) => [transaction.id, invoice.cardId] as const)))).map(({ bill }) => bill.id));
+  const unlistedLinkedBills = linkedFixedBills.filter((bill) => !pendingBillIds.has(bill.id) && !invoiceMatchedBillIds.has(bill.id));
   const reminderLoading = Boolean(invoiceCalendarReminderLoading);
   const unassignedPaid = unassignedInvoices.every((invoice) => invoice.isPaid) && orphanPendingBills.every((bill) => bill.isPaid);
   const invoiceBars: InvoiceBar[] = paymentCards.length === 0
@@ -869,7 +894,9 @@ export const CreditCardView: React.FC<Props> = ({
     const targetCard = paymentCards.find((card) => card.id === cardId);
     onAddPurchase({ name: trimmed, amount: parsedAmount, category, dueDay: parseInt(purchaseDay) || undefined, installmentCurrent: paymentMethod === 'debito_pix' ? 1 : c, installmentTotal: paymentMethod === 'debito_pix' ? 1 : installmentTotalValue, paymentMethod, owner: purchaseOwner, personalAmountCents: allocation?.personalAmountCents, thirdPartyShares: allocation?.thirdPartyShares, thirdPartySplitMode: purchaseOwner === 'SHARED' ? sharedSplitMode : undefined, thirdPartyName: purchaseOwner === 'THIRD_PARTY' ? thirdPartyName.trim() || undefined : allocation?.thirdPartyShares[0]?.personName, cardId: paymentMethod === 'debito_pix' ? undefined : targetCard?.id, cardLabel: paymentMethod === 'debito_pix' || !targetCard ? undefined : getPaymentCardLabel(targetCard) });
     // O formulário limpa sozinho, então sem esta linha o usuário não tem como saber se entrou.
-    setLastLaunched(`${trimmed} · ${formatMoney(parsedAmount)}${affected.length > 1 ? ` · ${t('launchMultiMonth', { count: affected.length })}` : ''}`);
+    const launchedSummary = `${trimmed} · ${formatMoney(parsedAmount)}${affected.length > 1 ? ` · ${t('launchMultiMonth', { count: affected.length })}` : ''}`;
+    setLastLaunched(launchedSummary);
+    onManualLaunched?.(launchedSummary);
     setName(''); setAmount(''); setCurInstallment('1'); setTotalInstallment('1'); setPaymentMethod('credito'); setOwner('ME'); setSharedPeople(['']); setSharedShares(undefined); setSharedSplitMode('equal'); setThirdPartyName('');
   };
 
@@ -887,58 +914,9 @@ export const CreditCardView: React.FC<Props> = ({
     { key: 'importar', label: locale === 'en' ? 'Import statement or Pix' : 'Importar fatura ou Pix' },
   ];
 
-  return (
-    <div className="theme-card-view cc-layout" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* No computador: lista à esquerda, resumo (valores, ações, fatura, dívida) fixo à direita.
-          No celular os três blocos somem (display: contents) e a ordem continua a mesma. */}
-      <header className="transactions-heading cc-page-heading">
-        <div>
-          <span className="transactions-eyebrow">{selectedMonthName} {selectedMonthYear}</span>
-          <h1>{t('card')}</h1>
-        </div>
-      </header>
-      <div className="cc-side cc-side-top">
-
-      {/* Um cartão só com o que importa da fatura: total, quanto é meu x de terceiros, vencimento e pagar. */}
-      <CardInvoiceHero
-        monthName={selectedMonthName}
-        totalCents={charges.totalCents}
-        personalCents={charges.personalCents}
-        thirdPartyCents={Math.max(0, charges.totalCents - charges.personalCents)}
-        debtCents={Math.round(totalDebt * 100)}
-        singleBar={groupedBars ? undefined : invoiceBars[0]}
-        cardCount={groupedBars ? invoiceBars.length : 0}
-        hideValues={Boolean(hideValues)}
-      />
-
-      {/* Cartão x Débito/Pix como as pílulas do Extrato; lançar e importar ficam como ações discretas. */}
-      <div className="cc-segment" role="tablist" aria-label={locale === 'en' ? 'Payment method' : 'Forma de pagamento'}>
-        {moneyTabs.map((tabItem) => {
-          const active = section === tabItem.key;
-          return (
-            <button key={tabItem.key} type="button" role="tab" aria-selected={active} onClick={() => selectSection(tabItem.key)} className={active ? 'is-selected' : undefined}>
-              <span>{tabItem.key === 'fatura' ? (locale === 'en' ? 'Card' : 'Cartão') : t('debitPix')}</span>
-              <small className="privacy-mask">{hideValues ? masked : formatMoney(centsToAmount(tabItem.cents))}</small>
-            </button>
-          );
-        })}
-      </div>
-      <div className="cc-actions">
-        {actionTabs.map((tabItem) => {
-          const active = section === tabItem.key;
-          return (
-            <button key={tabItem.key} type="button" aria-pressed={active} onClick={() => selectSection(active ? 'fatura' : tabItem.key)} className={active ? 'is-selected' : undefined}>
-              {active ? `× ${tabItem.key === 'lancar' ? (locale === 'en' ? 'Close entry' : 'Fechar lançamento') : (locale === 'en' ? 'Close import' : 'Fechar importação')}` : tabItem.label}
-            </button>
-          );
-        })}
-      </div>
-
-      </div>
-
-      <div className="cc-main" id="card-manual-form">
-      {section === 'lancar' && (
-        <>
+  // O formulário de compra manual: na aba Cartão e, sozinho, na janela "Compra manual" do botão +.
+  const manualForm = (
+    <>
       {/* Form */}
       <div style={{ background: '#111', border: '1px solid #1a1a1a', borderRadius: 12, overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', padding: '14px 18px', color: '#c0c0c0' }}>
@@ -950,7 +928,7 @@ export const CreditCardView: React.FC<Props> = ({
               <div><label style={labelStyle}>{t('purchaseName')}</label><input style={fieldStyle} placeholder={t('purchaseNamePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} /></div>
               <div><label style={labelStyle}>{t('category')}</label><CategorySelect value={category} ariaLabel={t('category')} onChange={setCategory} style={fieldStyle} /></div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: paymentMethod === 'credito' ? '1fr 1fr 104px' : '1fr 104px', gap: 12 }}>
+            <div className="cc-form-payment-row" style={{ display: 'grid', gridTemplateColumns: paymentMethod === 'credito' ? '1fr 1fr 104px' : '1fr 104px', gap: 12 }}>
               <div><label style={labelStyle}>{t('paymentMethod')}</label><select style={fieldStyle} value={paymentMethod} onChange={(e) => {
                 const method = e.target.value as 'credito' | 'debito_pix';
                 setPaymentMethod(method);
@@ -1020,8 +998,62 @@ export const CreditCardView: React.FC<Props> = ({
             )}
           </div>
       </div>
-        </>
-      )}
+    </>
+  );
+
+  if (formOnly) return <div className="theme-card-view cc-form-only" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>{manualForm}</div>;
+
+  return (
+    <div className="theme-card-view cc-layout" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* No computador: lista à esquerda, resumo (valores, ações, fatura, dívida) fixo à direita.
+          No celular os três blocos somem (display: contents) e a ordem continua a mesma. */}
+      <header className="transactions-heading cc-page-heading">
+        <div>
+          <span className="transactions-eyebrow">{selectedMonthName} {selectedMonthYear}</span>
+          <h1>{t('card')}</h1>
+        </div>
+      </header>
+      <div className="cc-side cc-side-top">
+
+      {/* Um cartão só com o que importa da fatura: total, quanto é meu x de terceiros, vencimento e pagar. */}
+      <CardInvoiceHero
+        monthName={selectedMonthName}
+        totalCents={charges.totalCents}
+        personalCents={charges.personalCents}
+        thirdPartyCents={Math.max(0, charges.totalCents - charges.personalCents)}
+        debtCents={Math.round(totalDebt * 100)}
+        singleBar={groupedBars ? undefined : invoiceBars[0]}
+        cardCount={groupedBars ? invoiceBars.length : 0}
+        hideValues={Boolean(hideValues)}
+      />
+
+      {/* Cartão x Débito/Pix como as pílulas do Extrato; lançar e importar ficam como ações discretas. */}
+      <div className="cc-segment" role="tablist" aria-label={locale === 'en' ? 'Payment method' : 'Forma de pagamento'}>
+        {moneyTabs.map((tabItem) => {
+          const active = section === tabItem.key;
+          return (
+            <button key={tabItem.key} type="button" role="tab" aria-selected={active} onClick={() => selectSection(tabItem.key)} className={active ? 'is-selected' : undefined}>
+              <span>{tabItem.key === 'fatura' ? (locale === 'en' ? 'Card' : 'Cartão') : t('debitPix')}</span>
+              <small className="privacy-mask">{hideValues ? masked : formatMoney(centsToAmount(tabItem.cents))}</small>
+            </button>
+          );
+        })}
+      </div>
+      <div className="cc-actions">
+        {actionTabs.map((tabItem) => {
+          const active = section === tabItem.key;
+          return (
+            <button key={tabItem.key} type="button" aria-pressed={active} onClick={() => selectSection(active ? 'fatura' : tabItem.key)} className={active ? 'is-selected' : undefined}>
+              {active ? `× ${tabItem.key === 'lancar' ? (locale === 'en' ? 'Close entry' : 'Fechar lançamento') : (locale === 'en' ? 'Close import' : 'Fechar importação')}` : tabItem.label}
+            </button>
+          );
+        })}
+      </div>
+
+      </div>
+
+      <div className="cc-main" id="card-manual-form">
+      {section === 'lancar' && manualForm}
 
       {section === 'importar' && (
         <StatementImportPanel userId={userId} month={selectedMonthName} year={selectedMonthYear} paymentCards={paymentCards} knownThirdPartyNames={knownThirdPartyNames} existingTransactions={creditCardInvoices.flatMap((invoice) => invoice.transactions)} learningMonths={allMonths} onImport={onImportInvoice} onImportExpenses={(expenses) => onAddPurchasesBatch(expenses.map((expense) => {

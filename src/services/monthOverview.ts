@@ -155,3 +155,56 @@ export function getSpendingComparison(month: BudgetMonth, months: BudgetMonth[],
     previousCumulative: view.previousPoints,
   };
 }
+
+export interface SubscriptionItem {
+  name: string;
+  cents: number;
+  source: 'card' | 'account';
+  /** Veio de uma conta fixa/mensal cadastrada (não de uma compra importada). */
+  isFixedBill: boolean;
+  /** Quanto custou no mês anterior (mesmo nome); ausente se é nova. */
+  previousCents?: number;
+}
+
+export interface SubscriptionDetails {
+  month: string;
+  totalCents: number;
+  previousName?: string;
+  previousTotalCents?: number;
+  items: SubscriptionItem[];
+  /** Estavam no mês anterior e ainda não apareceram neste. */
+  missing: Array<{ name: string; cents: number }>;
+}
+
+function subscriptionKey(name: string): string {
+  return name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]+/g, ' ').trim();
+}
+
+function subscriptionItems(month: BudgetMonth): SubscriptionItem[] {
+  const byName = new Map<string, SubscriptionItem>();
+  getSpendingEntries(month).forEach((entry) => {
+    if (entry.category !== 'assinatura' || entry.cents <= 0) return;
+    const key = subscriptionKey(entry.merchant);
+    const current = byName.get(key);
+    if (current) { current.cents += entry.cents; return; }
+    byName.set(key, { name: entry.merchant, cents: entry.cents, source: entry.source === 'card' ? 'card' : 'account', isFixedBill: entry.id.startsWith('bill:') });
+  });
+  return [...byName.values()].sort((a, b) => b.cents - a.cents);
+}
+
+/** O que compõe o card "Assinaturas" do Início: cada assinatura do mês, de onde sai e como estava no mês anterior. */
+export function getSubscriptionDetails(month: BudgetMonth, months: BudgetMonth[]): SubscriptionDetails {
+  const items = subscriptionItems(month);
+  const previous = getPreviousCalendarMonth(month, months);
+  const before = previous ? subscriptionItems(previous) : [];
+  const beforeByKey = new Map(before.map((item) => [subscriptionKey(item.name), item]));
+  const currentKeys = new Set(items.map((item) => subscriptionKey(item.name)));
+  return {
+    month: month.name,
+    totalCents: items.reduce((sum, item) => sum + item.cents, 0),
+    previousName: previous?.name,
+    previousTotalCents: previous ? before.reduce((sum, item) => sum + item.cents, 0) : undefined,
+    items: items.map((item) => ({ ...item, previousCents: beforeByKey.get(subscriptionKey(item.name))?.cents })),
+    missing: before.filter((item) => !currentKeys.has(subscriptionKey(item.name))).map((item) => ({ name: item.name, cents: item.cents })),
+  };
+}
