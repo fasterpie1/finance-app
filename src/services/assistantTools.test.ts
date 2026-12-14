@@ -203,14 +203,52 @@ describe('pedido de mudança no planejador', () => {
 });
 
 describe('análise e economia', () => {
-  it('pedido de análise sempre consulta categorias dos meses anteriores e gastos repetidos', async () => {
+  it('pedido de análise usa as contas prontas de economia (média dos meses fechados, melhor mês, assinaturas)', async () => {
     const sent: Array<Record<string, unknown>> = [];
-    const replies = ['{"consultas":[{"nome":"resumo_mes","args":{"mes":"Novembro 2026"}}]}', '{"blocos":[{"tipo":"texto","texto":"ok"}]}'];
-    await answerWithTools(universe, [{ role: 'user', content: 'Faça uma análise: onde posso economizar?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
-    const system = String((sent[1].messages as Array<{ content: string }>)[0].content);
-    expect(system).toContain('gastos_por_categoria');
-    expect(system).toContain('candidatos_a_conta_fixa');
+    const replies = ['{"consultas":[{"nome":"resumo_mes","args":{"mes":"Dezembro 2026"}}]}', '{"blocos":[{"tipo":"texto","texto":"ok"}]}'];
+    await answerWithTools(universe, [{ role: 'user', content: 'Vendo minhas compras no cartão e pix onde posso economizar?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
+    const system = String((sent[1].messages as Array<{ content: string }>)[0].content).replace(/[\u00a0\u202f]/g, " ");
     expect(system).toContain('ANÁLISE PEDIDA');
+    expect(system).toContain('"base":"média de Outubro, Novembro (meses fechados)"');
+    expect(system).toContain('Lazer: média de R$ 146,53/mês; em Outubro você gastou R$ 79,00. Repetir esse mês libera cerca de R$ 67,53/mês');
+    expect(system).toContain('Assinaturas: 2 cobranças');
+    // Dezembro está em andamento: aparece separado e nunca entra na média.
+    expect(system).toContain('"situacao":"em andamento (parcial)"');
+  });
+  it('"em qual parte do mês" responde por períodos, mesmo que o planejador escolha categorias', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const replies = ['{"consultas":[{"nome":"gastos_por_categoria","args":{"mes":"Novembro 2026"}}]}', '{"blocos":[{"tipo":"texto","texto":"ok"}]}'];
+    await answerWithTools(universe, [{ role: 'user', content: 'Em qual parte do mês gastei mais em novembro?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
+    const system = String((sent[1].messages as Array<{ content: string }>)[0].content).replace(/[\u00a0\u202f]/g, " ");
+    expect(system).toContain('PERGUNTA SOBRE PARTE DO MÊS');
+    expect(system).toContain('"ferramenta":"gastos_por_parte_do_mes"');
+    expect(system).toContain('"meses":["Novembro 2026 (fechado)"]');
+    expect(system).toContain('"parte_com_mais_compras":"Início (dias 1 a 10): R$ 214,06 (100% das compras)"');
+    expect(system).not.toContain('"ferramenta":"gastos_por_categoria"');
+  });
+  it('parte do mês sem mês citado olha os meses fechados', () => {
+    const [result] = runAssistantTools([{ name: 'gastos_por_parte_do_mes', args: {} }], universe, today);
+    const text = plain(result.data);
+    expect(text).toContain('"meses":["Outubro 2026 (fechado)","Novembro 2026 (fechado)"]');
+    expect(text).toContain('"contas_por_vencimento"');
+  });
+  it('limite por minuto da Groq: espera os segundos e tenta de novo sozinho', async () => {
+    const { GroqRequestError } = await import('./groq');
+    const { setToolChatWait } = await import('./assistantToolChat');
+    const waits: number[] = [];
+    setToolChatWait(async (ms) => { waits.push(ms); });
+    let calls = 0;
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'oi' }], async () => {
+      calls += 1;
+      if (calls === 1) throw new GroqRequestError('rate limit', 'rate_limit', 4, 'groq');
+      return '{"consultas":[],"resposta":"Oi!"}';
+    }, today);
+    expect(waits).toEqual([5000]);
+    expect(outcome).toEqual({ kind: 'text', text: 'Oi!' });
+  });
+  it('barras sempre do maior para o menor', () => {
+    const answer = parseStructuredAnswer('{"blocos":[{"tipo":"barras","itens":[{"rotulo":"Compras","valor":181.1,"texto":"R$ 181,10"},{"rotulo":"Financiamento","valor":692.51,"texto":"R$ 692,51"}]}]}');
+    expect(answer?.blocks[0]).toMatchObject({ itens: [{ rotulo: 'Financiamento' }, { rotulo: 'Compras' }] });
   });
   it('o planejador devolve pedido de mudança para as ações', async () => {
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'some com essa compra' }], async () => '{"consultas":[],"acao":true}', today);

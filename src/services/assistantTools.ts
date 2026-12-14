@@ -50,6 +50,8 @@ function resolveMonth(universe: AssistantUniverse, value: unknown): BudgetMonth 
 
 /** Lista de meses ("meses") ou os últimos N antes/até um mês ("ultimos", "ate", "excluir_atual"). */
 function resolveMonths(universe: AssistantUniverse, args: ToolArgs, today: Date): BudgetMonth[] {
+  // O modelo às vezes manda "mes" (singular) para consultas de vários meses: vale como lista de um.
+  if (!Array.isArray(args.meses) && typeof args.mes === 'string' && args.mes.trim() && args.ultimos === undefined) args = { ...args, meses: [args.mes] };
   if (Array.isArray(args.meses) && args.meses.length > 0) {
     const picked = args.meses.map((ref) => resolveMonth(universe, ref)).filter((month): month is BudgetMonth => Boolean(month))
       // "Meses fechados" vale também para a lista explícita: o mês em andamento fica de fora.
@@ -178,6 +180,154 @@ function categoryTable(universe: AssistantUniverse, months: BudgetMonth[], src: 
   return { rows, totals };
 }
 
+const MONTH_PARTS = [
+  { key: 'inicio', label: 'Início (dias 1 a 10)', from: 1, to: 10 },
+  { key: 'meio', label: 'Meio (dias 11 a 20)', from: 11, to: 20 },
+  { key: 'fim', label: 'Fim (dia 21 em diante)', from: 21, to: 31 },
+] as const;
+const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+
+/** Gasto do dia a dia: compras à vista (não parcela, não assinatura, não conta). É o que dá para segurar. */
+function isDailySpend(entry: SpendingEntry): boolean {
+  return entry.isPurchase && !entry.isInstallment && !entry.isRefund && entry.category !== 'assinatura' && entry.category !== 'financiamento' && entry.cents > 0;
+}
+
+function dayOf(entry: SpendingEntry): number | undefined {
+  const iso = entry.date?.match(/^\d{4}-\d{2}-(\d{2})/);
+  return iso ? Number(iso[1]) : undefined;
+}
+
+function pct(part: number, total: number): string {
+  return total > 0 ? `${Math.round(part / total * 100)}%` : '0%';
+}
+
+function monthParts(universe: AssistantUniverse, months: BudgetMonth[], src: ToolSource) {
+  const purchases = MONTH_PARTS.map(() => ({ cents: 0, count: 0, merchants: new Map<string, number>() }));
+  const bills = MONTH_PARTS.map(() => ({ cents: 0, names: [] as string[] }));
+  const weekdays = WEEKDAYS.map(() => 0);
+  let undatedCents = 0;
+  for (const month of months) {
+    for (const entry of getSpendingEntries(month, chartSource(src), true)) {
+      if (entry.isRefund || entry.cents <= 0) continue;
+      if (isDailySpend(entry)) {
+        const day = dayOf(entry);
+        if (!day) { undatedCents += entry.cents; continue; }
+        const slot = purchases[MONTH_PARTS.findIndex((part) => day >= part.from && day <= part.to)];
+        slot.cents += entry.cents;
+        slot.count += 1;
+        slot.merchants.set(entry.merchant, (slot.merchants.get(entry.merchant) ?? 0) + entry.cents);
+        weekdays[new Date(`${entry.date!.slice(0, 10)}T12:00:00`).getDay()] += entry.cents;
+      } else if (entry.id.startsWith('bill:')) {
+        // Conta não tem data de compra: entra pelo dia de vencimento.
+        const source = month.bills.find((item) => `bill:${item.id}` === entry.id);
+        const day = source?.dueDay ?? 1;
+        const slot = bills[MONTH_PARTS.findIndex((part) => day >= part.from && day <= part.to)];
+        slot.cents += entry.cents;
+        if (slot.names.length < 5) slot.names.push(entry.merchant);
+      }
+    }
+  }
+  const purchaseTotal = purchases.reduce((sum, slot) => sum + slot.cents, 0);
+  const ranked = MONTH_PARTS.map((part, index) => ({ part, slot: purchases[index] })).sort((a, b) => b.slot.cents - a.slot.cents);
+  const weekendCents = weekdays[0] + weekdays[6];
+  const topWeekday = weekdays.map((cents, index) => ({ cents, index })).sort((a, b) => b.cents - a.cents)[0];
+  return {
+    purchaseTotal,
+    ranked,
+    weekendCents,
+    data: {
+      meses: months.map((month) => monthLabel(month)),
+      compras_do_dia_a_dia_por_parte: MONTH_PARTS.map((part, index) => ({
+        parte: part.label,
+        sua_parte: money(universe, purchases[index].cents),
+        valor_numero: purchases[index].cents / 100,
+        percentual: pct(purchases[index].cents, purchaseTotal),
+        compras: purchases[index].count,
+        onde_mais_gastou: [...purchases[index].merchants.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, cents]) => `${name} ${money(universe, cents)}`),
+      })),
+      parte_com_mais_compras: purchaseTotal > 0 ? `${ranked[0].part.label}: ${money(universe, ranked[0].slot.cents)} (${pct(ranked[0].slot.cents, purchaseTotal)} das compras)` : 'sem compras com data',
+      parte_com_menos_compras: purchaseTotal > 0 ? `${ranked[2].part.label}: ${money(universe, ranked[2].slot.cents)} (${pct(ranked[2].slot.cents, purchaseTotal)})` : 'sem compras com data',
+      fim_de_semana: purchaseTotal > 0 ? `${money(universe, weekendCents)} (${pct(weekendCents, purchaseTotal)} das compras, sábado e domingo)` : 'sem compras com data',
+      dia_da_semana_que_mais_gasta: purchaseTotal > 0 ? `${WEEKDAYS[topWeekday.index]} (${money(universe, topWeekday.cents)})` : 'sem compras com data',
+      contas_por_vencimento: MONTH_PARTS.map((part, index) => ({ parte: part.label, sua_parte: money(universe, bills[index].cents), contas: bills[index].names })),
+      ...(undatedCents > 0 ? { compras_sem_data: money(universe, undatedCents) } : {}),
+      observacao: 'Compras pela data da compra (sem parcelas, assinaturas e contas). Contas fixas e mensais pelo dia de vencimento: não dá para mudar quando caem.',
+    },
+  };
+}
+
+function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
+  const calendar = universe.months.find((month) => getMonthStatus(month, today) === 'current');
+  const months = resolveMonths(universe, { ultimos: 3, ...(calendar ? { ate: monthLabel(calendar) } : {}), ...args, excluir_atual: true }, today)
+    .filter((month) => getMonthStatus(month, today) === 'closed');
+  if (months.length === 0) throw new Error('não há meses fechados para comparar');
+  const src = source(args.fonte);
+  const daily = new Map<string, { values: number[]; merchants: Map<string, { cents: number; count: number }> }>();
+  const fixed = new Map<string, number>();
+  months.forEach((month, index) => {
+    for (const entry of getSpendingEntries(month, chartSource(src), true)) {
+      if (entry.isRefund || entry.cents <= 0) continue;
+      const label = entry.category ? universe.categoryLabel(entry.category) : 'Sem categoria';
+      if (isDailySpend(entry)) {
+        const row = daily.get(label) ?? { values: months.map(() => 0), merchants: new Map() };
+        row.values[index] += entry.cents;
+        const merchant = row.merchants.get(entry.merchant) ?? { cents: 0, count: 0 };
+        merchant.cents += entry.cents;
+        merchant.count += 1;
+        row.merchants.set(entry.merchant, merchant);
+        daily.set(label, row);
+      } else if (!entry.isInstallment && entry.category !== 'assinatura') {
+        fixed.set(label, (fixed.get(label) ?? 0) + entry.cents);
+      }
+    }
+  });
+  const n = months.length;
+  const categories = [...daily.entries()].map(([label, row]) => {
+    const average = Math.round(row.values.reduce((sum, value) => sum + value, 0) / n);
+    const lowest = Math.min(...row.values);
+    const lowestMonth = months[row.values.indexOf(lowest)];
+    const top = [...row.merchants.entries()].sort((a, b) => b[1].cents - a[1].cents).slice(0, 3);
+    return { label, average, lowest, lowestMonth, values: row.values, top, gap: n > 1 ? average - lowest : 0 };
+  }).sort((a, b) => b.average - a.average);
+  const subscriptions = findRepeatedCharges(months, chartSource(src)).filter((charge) => charge.isSubscription);
+  const subscriptionsCents = subscriptions.reduce((sum, charge) => sum + charge.averageCents, 0);
+  const parts = monthParts(universe, months, src);
+  const suggestions: string[] = [];
+  for (const category of categories.filter((item) => item.gap >= 3000).sort((a, b) => b.gap - a.gap).slice(0, 3)) {
+    const where = category.top.map(([name, info]) => `${name} (${info.count}x, ${money(universe, info.cents)})`).join(', ');
+    suggestions.push(`${category.label}: média de ${money(universe, category.average)}/mês; em ${monthLabel(category.lowestMonth).split(' ')[0]} você gastou ${money(universe, category.lowest)}. Repetir esse mês libera cerca de ${money(universe, category.gap)}/mês. Onde mais pesa: ${where}.`);
+  }
+  if (subscriptions.length) suggestions.push(`Assinaturas: ${subscriptions.length} cobranças somam cerca de ${money(universe, subscriptionsCents)}/mês (${subscriptions.slice(0, 5).map((charge) => `${charge.name} ${money(universe, charge.averageCents)}`).join(', ')}). Cancelar a que menos usa é economia certa todo mês.`);
+  if (parts.purchaseTotal > 0 && parts.weekendCents / parts.purchaseTotal >= 0.4) suggestions.push(`Fim de semana: ${pct(parts.weekendCents, parts.purchaseTotal)} das suas compras do dia a dia caem no sábado e domingo (${money(universe, Math.round(parts.weekendCents / n))}/mês). Um teto para o fim de semana é onde o corte rende mais.`);
+  else if (parts.purchaseTotal > 0) suggestions.push(`${parts.ranked[0].part.label} concentra ${pct(parts.ranked[0].slot.cents, parts.purchaseTotal)} das compras do dia a dia (cerca de ${money(universe, Math.round(parts.ranked[0].slot.cents / n))}/mês): é a parte do mês para segurar.`);
+  const current = universe.months.find((month) => getMonthStatus(month, today) === 'current');
+  let currentMonth: Record<string, unknown> | undefined;
+  if (current) {
+    const spent = getSpendingEntries(current, chartSource(src), true).filter(isDailySpend).reduce((sum, entry) => sum + entry.cents, 0);
+    const averageDaily = categories.reduce((sum, item) => sum + item.average, 0);
+    currentMonth = {
+      mes: monthLabel(current),
+      situacao: 'em andamento (parcial)',
+      compras_do_dia_a_dia_ate_agora: money(universe, spent),
+      media_mensal_dos_meses_fechados: money(universe, averageDaily),
+      observacao: 'O mês atual ainda está aberto: não compare o total parcial dele com meses fechados.',
+    };
+  }
+  return {
+    base: `média de ${months.map((month) => monthLabel(month).split(' ')[0]).join(', ')} (meses fechados)`,
+    compras_do_dia_a_dia_por_categoria: categories.slice(0, 8).map((item) => ({
+      categoria: item.label,
+      media_por_mes: money(universe, item.average),
+      valor_numero: item.average / 100,
+      por_mes: months.map((month, index) => `${monthLabel(month).split(' ')[0]} ${money(universe, item.values[index])}`).join(' · '),
+      onde_mais_pesa: item.top.map(([name, info]) => `${name} (${info.count}x, ${money(universe, info.cents)})`),
+    })),
+    sugestoes_prontas: suggestions.length ? suggestions : ['Os gastos do dia a dia ficaram estáveis nos meses fechados: não há uma categoria que fuja da sua média.'],
+    custos_fixos_que_nao_sao_corte_rapido: [...fixed.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, cents]) => `${label} ${money(universe, Math.round(cents / n))}/mês`),
+    ...(currentMonth ? { mes_atual: currentMonth } : {}),
+  };
+}
+
 type Tool = {
   description: string;
   args: string;
@@ -281,6 +431,27 @@ export const ASSISTANT_TOOLS: Record<string, Tool> = {
       };
     },
   },
+  onde_economizar: {
+    description: 'Onde economizar, pronto: compras do dia a dia por categoria (média dos meses fechados e melhor mês), estabelecimentos que mais pesam, assinaturas, sugestões já calculadas e custos fixos separados. Use para "onde posso economizar", "o que cortar", análise.',
+    args: '{"ultimos"?: 3, "fonte"?: "tudo"|"cartao"|"conta"}',
+    run: (universe, args, today) => savingsPlan(universe, args, today),
+  },
+  gastos_por_parte_do_mes: {
+    description: 'Compras do dia a dia por parte do mês (início 1–10, meio 11–20, fim 21+), dia da semana e fim de semana, com onde mais gastou em cada parte; contas pelo vencimento. Use para "em qual parte do mês gasto mais", "começo ou fim do mês", "fim de semana".',
+    args: '{"mes"?: "Novembro 2026", "meses"?: [...], "ultimos"?: 3, "excluir_atual"?: true, "fonte"?: "tudo"|"cartao"|"conta"}',
+    run: (universe, args, today) => {
+      const calendar = universe.months.find((month) => getMonthStatus(month, today) === 'current');
+      const months = args.mes || Array.isArray(args.meses)
+        ? resolveMonths(universe, args, today)
+        // Sem mês pedido: o padrão dos últimos meses fechados, que é o que mostra o hábito.
+        : resolveMonths(universe, { ultimos: 3, ...(calendar ? { ate: monthLabel(calendar) } : {}), ...args, excluir_atual: true }, today).filter((month) => getMonthStatus(month, today) !== 'future');
+      if (months.length === 0) throw new Error('mês não cadastrado');
+      return {
+        ...monthParts(universe, months, source(args.fonte)).data,
+        meses: months.map((month) => `${monthLabel(month)} (${statusLabel(month, today)})`),
+      };
+    },
+  },
   contas_fixas: {
     description: 'Contas fixas/mensais do mês: valor cobrado, minha parte, com quem divide, vencimento, se está no cartão e se está paga.',
     args: '{"mes"?: "..."}',
@@ -361,7 +532,7 @@ export function buildPlannerSystem(universe: AssistantUniverse, today = new Date
     'Regras: escolha de 1 a 3 consultas, com os meses escritos como "Mês AAAA". Use o histórico só para entender referências ("e no mês passado?", "organize melhor": repita as consultas da pergunta anterior). "Só meus" = dono "meu". Fatura/cartão = fonte "cartao". "Meses fechados" ou "sem contar este mês" = excluir_atual true. Comparar categorias = UMA consulta gastos_por_categoria com "categorias": [...].',
     'Se for só cumprimento ou agradecimento, não use consultas: responda curto em "resposta". Nunca descreva telas, menus ou botões do app.',
     'Se o usuário pedir para MUDAR algo (apagar, lançar, cadastrar, mover, marcar como paga, trocar categoria ou dono), não planeje consultas: retorne {"consultas":[],"acao":true}.',
-    'Análise, diagnóstico ou "onde economizar": use resumo_mes do mês pedido + gastos_por_categoria comparando com os meses anteriores (+ candidatos_a_conta_fixa se falar de assinaturas ou gastos repetidos).',
+    'Análise, diagnóstico, "onde economizar" ou "o que cortar": use onde_economizar (+ resumo_mes do mês pedido). "Parte do mês", "começo/fim do mês", "semana", "fim de semana", "que dia": use gastos_por_parte_do_mes (com "mes" se o usuário citar um mês). Nunca troque parte do mês por categoria: são perguntas diferentes.',
     'Você não tem funções para chamar: apenas escreva o plano. Retorne só JSON: {"consultas":[{"nome":"...","args":{...}}]} ou {"consultas":[],"resposta":"..."}.',
   ].join('\n');
 }
@@ -411,7 +582,9 @@ export function serializeToolResults(results: ToolResult[]): string {
 export function buildAnswerSystem(): string {
   return [
     'Você é a IA do Salvei, app de finanças pessoais. Responda em português brasileiro usando SOMENTE os RESULTADOS das consultas abaixo; eles já foram calculados pelo app com as regras certas. Não some, não estime e não invente valores, meses ou estabelecimentos: copie os valores formatados.',
-    '"Minha parte" é o que o usuário paga; "bruto" inclui a parte de outras pessoas. Priorize minha parte e diga quando citar bruto.',
+    'Fale com o usuário na segunda pessoa ("você gastou", "sua parte"); nunca escreva como se fosse ele ("me custou", "minha parte", "gastei").',
+    'Responda exatamente o que foi perguntado: pergunta sobre parte do mês, dia ou semana se responde com períodos, não com categorias. Se os resultados não trazem o que foi perguntado, diga isso em uma frase em vez de responder outra coisa. Nunca diga que um mês não tem dados se os resultados trazem valores dele.',
+    '"Minha parte" é o que o usuário paga; "bruto" inclui a parte de outras pessoas. Priorize a parte dele e diga quando citar bruto.',
     'Mês "em andamento" é parcial; mês "fechado" está completo — nunca chame um mês fechado de parcial.',
     'Meta de guardar: se meta_ja_atingida for true, diga que a meta já foi batida. Senão, "vou conseguir?" se responde por sobra_prevista_cobre_a_meta, deixando claro que é previsão.',
     'Nunca descreva telas, menus ou botões do app nem diga que não pode alterar dados: pelo chat o app apaga, lança e cadastra quando o usuário pede. Se um resultado tiver erro ou vier vazio, diga isso em uma frase e sugira o que o usuário pode fazer. Nunca diga que não tem acesso a outros meses: o app consulta qualquer mês cadastrado.',
@@ -474,7 +647,8 @@ export function parseStructuredAnswer(content: string): StructuredAnswer | null 
       const items = block.itens.slice(0, 8).map((entry) => entry as Record<string, unknown>).map((entry) => ({
         rotulo: str(entry.rotulo), valor: Number(entry.valor), texto: str(entry.texto),
       })).filter((entry) => entry.rotulo && Number.isFinite(entry.valor) && entry.valor >= 0);
-      if (items.length) blocks.push({ tipo: 'barras', titulo: str(block.titulo) || undefined, itens: items });
+      // Ranking é sempre do maior para o menor, mesmo que o modelo mande fora de ordem.
+      if (items.length) blocks.push({ tipo: 'barras', titulo: str(block.titulo) || undefined, itens: items.sort((a, b) => b.valor - a.valor) });
     } else if (type === 'lista' && Array.isArray(block.itens)) {
       const items = block.itens.slice(0, 12).map(str).filter(Boolean);
       if (items.length) blocks.push({ tipo: 'lista', itens: items });
