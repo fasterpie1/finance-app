@@ -249,6 +249,24 @@ describe('análise e economia', () => {
     expect(savingsText).not.toContain('PRESENTE DA ANA');
     expect(savingsText).toContain('"por_mes":"Outubro R$ 79,00 · Novembro R$ 150,00"');
   });
+  it('a IA falha duas vezes no plano: o app planeja sozinho e lista só as minhas compras', async () => {
+    const { GroqRequestError } = await import('./groq');
+    const mixed: BudgetMonth = { ...november, bills: [], creditCardInvoices: [invoice('mx', 'Novembro', [['MEU LANCHE', 5000, 'lazer'], ['PRESENTE DA ANA', 90000, 'lazer', 'THIRD_PARTY'], ['JANTAR A DOIS', 20000, 'lazer', 'SHARED']])] };
+    const sent: Array<Record<string, unknown>> = [];
+    let calls = 0;
+    const outcome = await answerWithTools({ ...universe, months: [october, mixed, december] }, [{ role: 'user', content: 'Quais foram minhas compras de lazer em novembro? Só as minhas, sem terceiros' }], async (request) => {
+      calls += 1;
+      if (calls <= 2) throw new GroqRequestError('Tool choice is none, but model called a tool', 'format');
+      sent.push(request);
+      return '{"blocos":[{"tipo":"texto","texto":"ok"}]}';
+    }, today);
+    expect(outcome?.kind).toBe('answer');
+    const system = String((sent[0].messages as Array<{ content: string }>)[0].content).replace(/[\u00a0\u202f]/g, ' ');
+    expect(system).toContain('"ferramenta":"lancamentos"');
+    expect(system).toContain('MEU LANCHE');
+    expect(system).toContain('JANTAR A DOIS');
+    expect(system).not.toContain('PRESENTE DA ANA');
+  });
   it('"apaga" com "fim do mês" segue pelo planejador (pode ser ação)', async () => {
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'apaga a compra do fim do mês' }], async () => '{"consultas":[],"acao":true}', today);
     expect(outcome).toEqual({ kind: 'action' });

@@ -94,7 +94,8 @@ function filterEntries(entries: SpendingEntry[], universe: AssistantUniverse, ar
     if (entry.isRefund) return false;
     if (categories.length && !categories.includes(normalize(entry.category ? universe.categoryLabel(entry.category) : 'sem categoria'))) return false;
     if (search && !matchesSearch(entry.merchant, search, words)) return false;
-    if (owner === 'meu' && entry.owner && entry.owner !== 'ME') return false;
+    // "Só meus": tudo que tem parte minha (a dividida entra com o meu pedaço); de terceiro fica fora.
+    if (owner === 'meu' && (entry.owner === 'THIRD_PARTY' || entry.cents <= 0)) return false;
     if (owner === 'compartilhado' && entry.owner !== 'SHARED') return false;
     if (owner === 'terceiro' && entry.owner !== 'THIRD_PARTY') return false;
     return true;

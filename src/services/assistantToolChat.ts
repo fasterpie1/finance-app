@@ -43,6 +43,23 @@ export function setToolChatWait(fn: (ms: number) => Promise<void>) { wait = fn; 
 
 type Row = Record<string, unknown>;
 
+const strip = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Plano de reserva, sem IA: mês, categoria, "só meus" e se é lista ou total, tirados da pergunta. */
+export function localPlan(question: string, universe: AssistantUniverse): { calls: Array<{ name: string; args: Record<string, unknown> }> } | null {
+  const text = strip(question);
+  const monthMatch = text.match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|mes passado|este mes|esse mes)(?:\s+(?:de\s+)?(\d{4}))?/);
+  const month = monthMatch ? `${monthMatch[1]}${monthMatch[2] ? ` ${monthMatch[2]}` : ''}` : undefined;
+  const category = universe.categoryNames.find((name) => new RegExp(`\\b${strip(name)}\\b`).test(text));
+  const mine = /\b(so (?:os |as )?(?:meus|minhas)|sem terceiros|minha parte|so meu|so minha)/.test(text);
+  const list = /\b(quais|lista|liste|listar|mostre|mostra|compras|lancamentos)\b/.test(text);
+  if (!month && !category && !list) return null;
+  if (list) {
+    return { calls: [{ name: 'lancamentos', args: { ...(month ? { mes: month } : {}), ...(category ? { categoria: category } : {}), ...(mine ? { dono: 'meu' } : {}), ordenar: 'valor', limite: 15 } }] };
+  }
+  return { calls: [{ name: 'gastos_por_categoria', args: { ...(month ? { meses: [month] } : {}), ...(category ? { categorias: [category] } : {}) } }] };
+}
+
 export function buildDirectAnswer(results: ToolResult[], route: { analysis: boolean; periods: boolean }): StructuredAnswer | null {
   const data = (name: string) => results.find((result) => result.name === name && result.ok)?.data as Row | undefined;
   const savings = data('onde_economizar');
@@ -150,10 +167,19 @@ export async function answerWithTools(
   const analysis = /\b(analis|analise|an[aá]lise|economiz|cortar|reduzir|diagn[oó]st|onde (?:posso )?(?:gastar menos|melhorar))/i.test(question);
   // Parte do mês / dia da semana: a pergunta pede períodos, nunca categorias.
   const periods = /\b(parte do m[eê]s|in[ií]cio do m[eê]s|come[cç]o do m[eê]s|meio do m[eê]s|fim do m[eê]s|final do m[eê]s|quinzena|fim de semana|final de semana|dia da semana|que dia|qual semana)/i.test(question);
-  const actionLike = /\b(apag|exclu|remov|lan[cç]|cadastr|adicion|marc[ae]|mud[ae]|troc[ae])/i.test(question);
+  const actionLike = /\b(apag|exclu|remov|lan[cç](?:a|ar|e)\b|cadastr|adicion|marc[ae]|mud[ae]|troc[ae])/i.test(question);
   // Rota já decidida pelo app: pula o planejador (metade dos tokens; o limite por minuto da Groq agradece).
   const forced = (analysis || periods) && !actionLike;
-  const plan = forced ? null : parsePlannerOutput(await sendOnceMore(buildPlannerRequest(universe, history, today)));
+  let plan: ReturnType<typeof parsePlannerOutput> = null;
+  if (!forced) {
+    try {
+      plan = parsePlannerOutput(await sendOnceMore(buildPlannerRequest(universe, history, today)));
+    } catch (error) {
+      // O gpt-oss às vezes insiste em chamar função e a Groq recusa duas vezes: o app planeja sozinho.
+      if (!(error instanceof GroqRequestError) || error.kind !== 'format') throw error;
+    }
+    if (!plan && !actionLike) plan = localPlan(question, universe);
+  }
   if (plan?.action) return { kind: 'action' };
   if (!forced) {
     if (!plan) return null;
