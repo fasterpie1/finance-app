@@ -228,6 +228,27 @@ describe('análise e economia', () => {
     expect(text).toContain('Onde mais gastou no início: IFD PIZZARIA R$ 114,06, JANTAR R$ 100,00');
     expect(text).not.toContain('Lazer');
   });
+  it('partes quase iguais viram empate, e o conselho passa a ser por categoria', async () => {
+    const even: BudgetMonth = { ...november, bills: [], creditCardInvoices: [{ ...invoice('ev', 'Novembro', [['A', 10000, 'lazer'], ['B', 10050, 'lazer'], ['C', 9000, 'lazer']]), transactions: invoice('ev', 'Novembro', [['A', 10000, 'lazer'], ['B', 10050, 'lazer'], ['C', 9000, 'lazer']]).transactions.map((tx, i) => ({ ...tx, date: ['2026-11-03', '2026-11-25', '2026-11-15'][i] })) }] };
+    const outcome = await answerWithTools({ ...universe, months: [october, even, december] }, [{ role: 'user', content: 'Em qual parte do mês consigo economizar mais em novembro?' }], async () => '{}', today);
+    const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
+    expect(text).toContain('praticamente empatam: seus gastos ficam bem espalhados pelo mês');
+    expect(text).toContain('um teto por categoria');
+  });
+  it('só os meus gastos: compra de terceiro fica fora e a dividida entra só com a minha metade', async () => {
+    const mixed: BudgetMonth = { ...november, bills: [], creditCardInvoices: [invoice('mx', 'Novembro', [['MEU LANCHE', 5000, 'lazer'], ['PRESENTE DA ANA', 90000, 'lazer', 'THIRD_PARTY'], ['JANTAR A DOIS', 20000, 'lazer', 'SHARED']])] };
+    const u = { ...universe, months: [october, mixed, december] };
+    const [parts] = runAssistantTools([{ name: 'gastos_por_parte_do_mes', args: { mes: 'Novembro 2026' } }], u, today);
+    const partsText = plain(parts.data);
+    // 50 + 100 (metade de 200); os 900 de terceiro não entram em lugar nenhum.
+    expect(partsText).toContain('"sua_parte":"R$ 150,00"');
+    expect(partsText).not.toContain('PRESENTE DA ANA');
+    expect(partsText).toContain('JANTAR A DOIS R$ 100,00');
+    const [savings] = runAssistantTools([{ name: 'onde_economizar', args: {} }], u, today);
+    const savingsText = plain(savings.data);
+    expect(savingsText).not.toContain('PRESENTE DA ANA');
+    expect(savingsText).toContain('"por_mes":"Outubro R$ 79,00 · Novembro R$ 150,00"');
+  });
   it('"apaga" com "fim do mês" segue pelo planejador (pode ser ação)', async () => {
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'apaga a compra do fim do mês' }], async () => '{"consultas":[],"acao":true}', today);
     expect(outcome).toEqual({ kind: 'action' });

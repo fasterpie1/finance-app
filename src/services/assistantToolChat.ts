@@ -57,18 +57,26 @@ export function buildDirectAnswer(results: ToolResult[], route: { analysis: bool
     if (total === 0) {
       blocks.push({ tipo: 'texto', texto: `${period}, não há compras do dia a dia com data para dividir por parte do mês.` });
     } else {
-      const top = [...rows].sort((a, b) => b.valor_numero - a.valor_numero)[0];
+      const [top, second] = [...rows].sort((a, b) => b.valor_numero - a.valor_numero);
+      const name = (row: typeof top) => row.parte.split(' (')[0].toLowerCase();
+      // Diferença menor que 5% do total é empate: não dá para dizer que uma parte pesa mais.
+      const tie = Boolean(second) && top.valor_numero - second.valor_numero < total * 0.05;
+      const spread = top.valor_numero < total * 0.4;
       const weekend = typeof parts.fim_de_semana === 'string' ? ` No fim de semana ficaram ${parts.fim_de_semana.replace(' das compras, sábado e domingo', ' das compras')}.` : '';
-      blocks.push({ tipo: 'texto', texto: `${period}, você gasta mais no **${top.parte.split(' (')[0].toLowerCase()} do mês** (${top.parte.match(/\((.*)\)/)?.[1] ?? ''}): **${top.sua_parte}**, ${top.percentual} das compras do dia a dia.${weekend}` });
+      blocks.push({ tipo: 'texto', texto: tie
+        ? `${period}, o **${name(top)}** (${top.sua_parte}) e o **${name(second)}** (${second.sua_parte}) do mês praticamente empatam${spread ? ': seus gastos ficam bem espalhados pelo mês' : ''}.${weekend}`
+        : `${period}, você gasta mais no **${name(top)} do mês** (${top.parte.match(/\((.*)\)/)?.[1] ?? ''}): **${top.sua_parte}**, ${top.percentual} das compras do dia a dia.${weekend}` });
       blocks.push({ tipo: 'barras', titulo: 'Compras do dia a dia por parte do mês', itens: rows.map((row) => ({ rotulo: row.parte, valor: row.valor_numero, texto: row.sua_parte })).sort((a, b) => b.valor - a.valor) });
       const items = [
-        ...(top.onde_mais_gastou.length ? [`Onde mais gastou no ${top.parte.split(' (')[0].toLowerCase()}: ${top.onde_mais_gastou.join(', ')}`] : []),
+        ...(top.onde_mais_gastou.length ? [`Onde mais gastou no ${name(top)}: ${top.onde_mais_gastou.join(', ')}`] : []),
         ...(typeof parts.dia_da_semana_que_mais_gasta === 'string' && total > 0 ? [`Dia da semana com mais gasto: ${parts.dia_da_semana_que_mais_gasta}`] : []),
-        ...(route.analysis && top.percentual ? [`Para economizar, o ${top.parte.split(' (')[0].toLowerCase()} do mês é onde um teto de gastos rende mais.`] : []),
+        ...(route.analysis ? [spread
+          ? 'Para economizar, como o gasto se espalha pelo mês, um teto por categoria (Lazer, Alimentação) rende mais que um teto por data.'
+          : `Para economizar, o ${name(top)} do mês é onde um teto de gastos rende mais.`] : []),
       ];
       if (items.length) blocks.push({ tipo: 'lista', itens: items });
     }
-    blocks.push({ tipo: 'aviso', texto: 'Conta pela data da compra, sem parcelas, assinaturas e contas fixas (essas caem no vencimento).' });
+    blocks.push({ tipo: 'aviso', texto: 'Só a sua parte: compras de terceiros ficam fora e as divididas entram só com o seu pedaço. Conta pela data da compra, sem parcelas, assinaturas e contas fixas (essas caem no vencimento).' });
     return { blocks, suggestions: route.analysis ? ['Quais compras de lazer?', 'Quais assinaturas eu pago?'] : ['Onde posso economizar?', 'E no mês passado?'] };
   }
   if (!route.analysis || !savings) return null;
@@ -79,7 +87,7 @@ export function buildDirectAnswer(results: ToolResult[], route: { analysis: bool
   const suggestions = (savings.sugestoes_prontas as string[]) ?? [];
   if (suggestions.length) blocks.push({ tipo: 'lista', itens: suggestions });
   const fixed = (savings.custos_fixos_que_nao_sao_corte_rapido as string[]) ?? [];
-  blocks.push({ tipo: 'aviso', texto: `${fixed.length ? `Custos fixos ficam fora dos cortes rápidos (só renegociando): ${fixed.join(', ')}. ` : ''}As economias são estimativas.` });
+  blocks.push({ tipo: 'aviso', texto: `${fixed.length ? `Custos fixos ficam fora dos cortes rápidos (só renegociando): ${fixed.join(', ')}. ` : ''}Só a sua parte: compras de terceiros ficam fora e as divididas entram só com o seu pedaço. As economias são estimativas.` });
   return { blocks, suggestions: ['Em qual parte do mês gasto mais?', 'Quais compras de lazer?'] };
 }
 
