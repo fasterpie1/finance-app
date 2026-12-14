@@ -197,6 +197,11 @@ function dayOf(entry: SpendingEntry): number | undefined {
   return iso ? Number(iso[1]) : undefined;
 }
 
+/** "IFD*PIZZARIA" vira "IFD PIZZARIA": o asterisco do nome da fatura vira itálico na tela. */
+function cleanName(name: string): string {
+  return name.replace(/\*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 function pct(part: number, total: number): string {
   return total > 0 ? `${Math.round(part / total * 100)}%` : '0%';
 }
@@ -215,7 +220,7 @@ function monthParts(universe: AssistantUniverse, months: BudgetMonth[], src: Too
         const slot = purchases[MONTH_PARTS.findIndex((part) => day >= part.from && day <= part.to)];
         slot.cents += entry.cents;
         slot.count += 1;
-        slot.merchants.set(entry.merchant, (slot.merchants.get(entry.merchant) ?? 0) + entry.cents);
+        slot.merchants.set(cleanName(entry.merchant), (slot.merchants.get(cleanName(entry.merchant)) ?? 0) + entry.cents);
         weekdays[new Date(`${entry.date!.slice(0, 10)}T12:00:00`).getDay()] += entry.cents;
       } else if (entry.id.startsWith('bill:')) {
         // Conta não tem data de compra: entra pelo dia de vencimento.
@@ -223,7 +228,7 @@ function monthParts(universe: AssistantUniverse, months: BudgetMonth[], src: Too
         const day = source?.dueDay ?? 1;
         const slot = bills[MONTH_PARTS.findIndex((part) => day >= part.from && day <= part.to)];
         slot.cents += entry.cents;
-        if (slot.names.length < 5) slot.names.push(entry.merchant);
+        if (slot.names.length < 5) slot.names.push(cleanName(entry.merchant));
       }
     }
   }
@@ -271,10 +276,11 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
       if (isDailySpend(entry)) {
         const row = daily.get(label) ?? { values: months.map(() => 0), merchants: new Map() };
         row.values[index] += entry.cents;
-        const merchant = row.merchants.get(entry.merchant) ?? { cents: 0, count: 0 };
+        const name = cleanName(entry.merchant);
+        const merchant = row.merchants.get(name) ?? { cents: 0, count: 0 };
         merchant.cents += entry.cents;
         merchant.count += 1;
-        row.merchants.set(entry.merchant, merchant);
+        row.merchants.set(name, merchant);
         daily.set(label, row);
       } else if (!entry.isInstallment && entry.category !== 'assinatura') {
         fixed.set(label, (fixed.get(label) ?? 0) + entry.cents);
@@ -287,34 +293,45 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
     const lowest = Math.min(...row.values);
     const lowestMonth = months[row.values.indexOf(lowest)];
     const top = [...row.merchants.entries()].sort((a, b) => b[1].cents - a[1].cents).slice(0, 3);
-    return { label, average, lowest, lowestMonth, values: row.values, top, gap: n > 1 ? average - lowest : 0 };
+    return { label, average, lowest, lowestMonth, values: row.values, top };
   }).sort((a, b) => b.average - a.average);
+  const lastClosed = months[n - 1];
+  const current = universe.months.find((month) => getMonthStatus(month, today) === 'current');
+  const currentNames = new Set(current ? getSpendingEntries(current, chartSource(src), true).map((entry) => normalize(cleanName(entry.merchant))) : []);
   const subscriptions = findRepeatedCharges(months, chartSource(src)).filter((charge) => charge.isSubscription);
-  const subscriptionsCents = subscriptions.reduce((sum, charge) => sum + charge.averageCents, 0);
+  // Assinatura que não veio no último mês fechado nem no atual provavelmente foi cancelada: não entra na conta.
+  const activeSubscriptions = subscriptions.filter((charge) => charge.months.includes(lastClosed) || currentNames.has(normalize(cleanName(charge.name))));
+  const stoppedSubscriptions = subscriptions.filter((charge) => !activeSubscriptions.includes(charge));
+  const subscriptionsCents = activeSubscriptions.reduce((sum, charge) => sum + charge.averageCents, 0);
   const parts = monthParts(universe, months, src);
   const suggestions: string[] = [];
-  for (const category of categories.filter((item) => item.gap >= 3000).sort((a, b) => b.gap - a.gap).slice(0, 3)) {
+  // Corte de 20% sobre a média: conta transparente, que não depende de um mês fora da curva
+  // (mês com fatura incompleta faria "repetir o menor mês" parecer uma economia enorme).
+  for (const category of categories.filter((item) => item.average >= 10000).slice(0, 3)) {
     const where = category.top.map(([name, info]) => `${name} (${info.count}x, ${money(universe, info.cents)})`).join(', ');
-    suggestions.push(`${category.label}: média de ${money(universe, category.average)}/mês; em ${monthLabel(category.lowestMonth).split(' ')[0]} você gastou ${money(universe, category.lowest)}. Repetir esse mês libera cerca de ${money(universe, category.gap)}/mês. Onde mais pesa: ${where}.`);
+    const best = n > 1 && category.lowest >= category.average * 0.4 && category.lowest < category.average
+      ? ` Seu melhor mês foi ${monthLabel(category.lowestMonth).split(' ')[0]}, com ${money(universe, category.lowest)}.` : '';
+    suggestions.push(`${category.label}: média de ${money(universe, category.average)}/mês. Cortar 20% libera cerca de ${money(universe, Math.round(category.average * 0.2))}/mês.${best} Onde mais pesa: ${where}.`);
   }
-  if (subscriptions.length) suggestions.push(`Assinaturas: ${subscriptions.length} cobranças somam cerca de ${money(universe, subscriptionsCents)}/mês (${subscriptions.slice(0, 5).map((charge) => `${charge.name} ${money(universe, charge.averageCents)}`).join(', ')}). Cancelar a que menos usa é economia certa todo mês.`);
+  if (activeSubscriptions.length) suggestions.push(`Assinaturas ativas: ${activeSubscriptions.length}, somando cerca de ${money(universe, subscriptionsCents)}/mês (${activeSubscriptions.slice(0, 6).map((charge) => `${cleanName(charge.name)} ${money(universe, charge.averageCents)}`).join(', ')}). Cancelar a que menos usa é economia certa todo mês.`);
+  if (stoppedSubscriptions.length) suggestions.push(`Não vieram em ${monthLabel(lastClosed).split(' ')[0]}: ${stoppedSubscriptions.slice(0, 6).map((charge) => cleanName(charge.name)).join(', ')}. Se cancelou, já é economia; se não, confira se a cobrança mudou de cartão.`);
   if (parts.purchaseTotal > 0 && parts.weekendCents / parts.purchaseTotal >= 0.4) suggestions.push(`Fim de semana: ${pct(parts.weekendCents, parts.purchaseTotal)} das suas compras do dia a dia caem no sábado e domingo (${money(universe, Math.round(parts.weekendCents / n))}/mês). Um teto para o fim de semana é onde o corte rende mais.`);
-  else if (parts.purchaseTotal > 0) suggestions.push(`${parts.ranked[0].part.label} concentra ${pct(parts.ranked[0].slot.cents, parts.purchaseTotal)} das compras do dia a dia (cerca de ${money(universe, Math.round(parts.ranked[0].slot.cents / n))}/mês): é a parte do mês para segurar.`);
-  const current = universe.months.find((month) => getMonthStatus(month, today) === 'current');
+  else if (parts.purchaseTotal > 0 && parts.ranked[0].slot.cents / parts.purchaseTotal >= 0.45) suggestions.push(`${parts.ranked[0].part.label} concentra ${pct(parts.ranked[0].slot.cents, parts.purchaseTotal)} das compras do dia a dia (cerca de ${money(universe, Math.round(parts.ranked[0].slot.cents / n))}/mês): é a parte do mês para segurar.`);
   let currentMonth: Record<string, unknown> | undefined;
+  const averageDaily = categories.reduce((sum, item) => sum + item.average, 0);
   if (current) {
     const spent = getSpendingEntries(current, chartSource(src), true).filter(isDailySpend).reduce((sum, entry) => sum + entry.cents, 0);
-    const averageDaily = categories.reduce((sum, item) => sum + item.average, 0);
+    const name = monthLabel(current).split(' ')[0];
     currentMonth = {
       mes: monthLabel(current),
-      situacao: 'em andamento (parcial)',
-      compras_do_dia_a_dia_ate_agora: money(universe, spent),
-      media_mensal_dos_meses_fechados: money(universe, averageDaily),
-      observacao: 'O mês atual ainda está aberto: não compare o total parcial dele com meses fechados.',
+      resumo_pronto: spent > averageDaily
+        ? `${name} (em andamento) já soma ${money(universe, spent)} em compras do dia a dia, ${money(universe, spent - averageDaily)} acima da sua média mensal (${money(universe, averageDaily)}).`
+        : `${name} (em andamento) soma ${money(universe, spent)} em compras do dia a dia até agora; sua média mensal é ${money(universe, averageDaily)}, então ainda cabem ${money(universe, averageDaily - spent)} para ficar na média.`,
     };
   }
   return {
     base: `média de ${months.map((month) => monthLabel(month).split(' ')[0]).join(', ')} (meses fechados)`,
+    media_mensal_compras_do_dia_a_dia: money(universe, averageDaily),
     compras_do_dia_a_dia_por_categoria: categories.slice(0, 8).map((item) => ({
       categoria: item.label,
       media_por_mes: money(universe, item.average),
@@ -322,7 +339,7 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
       por_mes: months.map((month, index) => `${monthLabel(month).split(' ')[0]} ${money(universe, item.values[index])}`).join(' · '),
       onde_mais_pesa: item.top.map(([name, info]) => `${name} (${info.count}x, ${money(universe, info.cents)})`),
     })),
-    sugestoes_prontas: suggestions.length ? suggestions : ['Os gastos do dia a dia ficaram estáveis nos meses fechados: não há uma categoria que fuja da sua média.'],
+    sugestoes_prontas: suggestions.length ? suggestions : ['Seus gastos do dia a dia são baixos nos meses fechados: não há uma categoria que pese a ponto de valer um corte.'],
     custos_fixos_que_nao_sao_corte_rapido: [...fixed.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, cents]) => `${label} ${money(universe, Math.round(cents / n))}/mês`),
     ...(currentMonth ? { mes_atual: currentMonth } : {}),
   };

@@ -2,7 +2,7 @@ import type { AssistantUniverse } from './assistantContext';
 import { GroqRequestError } from './groq';
 import {
   buildAnswerSystem, buildPlannerSystem, parsePlannerOutput, parseStructuredAnswer, runAssistantTools,
-  serializeToolResults, type StructuredAnswer,
+  serializeToolResults, type StructuredAnswer, type ToolResult, type AnswerBlock,
 } from './assistantTools';
 
 export interface ToolChatMessage { role: 'user' | 'assistant'; content: string }
@@ -20,7 +20,7 @@ export function buildPlannerRequest(universe: AssistantUniverse, history: ToolCh
   };
 }
 
-const ANALYSIS_GUIDE = 'ANÁLISE PEDIDA (onde economizar): responda em 3 partes. (1) bloco texto de 1 a 2 frases dizendo de onde vem a análise (campo base) e, se houver mes_atual, que o mês atual está em andamento com quanto já foi em compras do dia a dia vs a média. (2) barras com compras_do_dia_a_dia_por_categoria usando media_por_mes (título "Compras do dia a dia · média por mês"). (3) bloco lista com as sugestoes_prontas, copiando valores e estabelecimentos, sem inventar outras; economia é estimativa, diga isso. Por fim um bloco aviso curto com custos_fixos_que_nao_sao_corte_rapido (só renegociando). Não fale de meta de guardar nem de sobra prevista a menos que a pergunta peça.';
+const ANALYSIS_GUIDE = 'ANÁLISE PEDIDA (onde economizar): responda em 3 partes. (1) bloco texto de 1 a 2 frases: de onde vem a análise (campo base e media_mensal_compras_do_dia_a_dia) e, se houver mes_atual, copie o resumo_pronto dele. (2) barras com compras_do_dia_a_dia_por_categoria usando valor_numero e media_por_mes (título "Compras do dia a dia · média por mês"). (3) bloco lista com as sugestoes_prontas, copiadas como estão, sem inventar outras. Não fale de meta de guardar nem de sobra prevista a menos que a pergunta peça. Não escreva aviso: o app acrescenta.';
 
 const PERIODS_GUIDE = 'PERGUNTA SOBRE PARTE DO MÊS: responda com períodos, nunca com categorias. (1) bloco texto: qual parte do mês concentra mais compras do dia a dia (parte_com_mais_compras), dizendo os meses analisados, e o peso do fim de semana. (2) barras com as 3 partes de compras_do_dia_a_dia_por_parte (valor = sua_parte). (3) bloco lista com onde_mais_gastou da parte maior. Se a pergunta for sobre economizar, acrescente as sugestoes_prontas de onde_economizar. Bloco aviso curto: contas fixas caem pelo vencimento (contas_por_vencimento) e não entram nessa conta.';
 
@@ -40,6 +40,30 @@ export function buildAnswerRequest(results: string, history: ToolChatMessage[], 
 let wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 /** Para testes: troca a espera real por uma imediata. */
 export function setToolChatWait(fn: (ms: number) => Promise<void>) { wait = fn; }
+
+/** Partes que não podem faltar e não dependem do modelo lembrar: custos fixos e onde mais gastou. */
+function completeAnswer(answer: StructuredAnswer, results: ToolResult[], route: { analysis: boolean; periods: boolean }): StructuredAnswer {
+  const data = (name: string) => results.find((result) => result.name === name && result.ok)?.data as Record<string, unknown> | undefined;
+  const blocks = [...answer.blocks];
+  const savings = data('onde_economizar');
+  if (route.analysis && savings && !route.periods) {
+    const fixed = savings.custos_fixos_que_nao_sao_corte_rapido as string[] | undefined;
+    const kept: AnswerBlock[] = blocks.filter((block) => block.tipo !== 'aviso');
+    if (fixed?.length) kept.push({ tipo: 'aviso', texto: `Custos fixos ficam fora dos cortes rápidos (só renegociando): ${fixed.join(', ')}. As economias acima são estimativas.` });
+    return { ...answer, blocks: kept };
+  }
+  const parts = data('gastos_por_parte_do_mes');
+  if (route.periods && parts && !blocks.some((block) => block.tipo === 'lista')) {
+    const rows = (parts.compras_do_dia_a_dia_por_parte as Array<{ parte: string; onde_mais_gastou: string[]; valor_numero: number }> | undefined) ?? [];
+    const top = [...rows].sort((a, b) => b.valor_numero - a.valor_numero)[0];
+    const items = [
+      ...(top?.onde_mais_gastou.length ? [`Onde mais gastou no ${top.parte.split(' (')[0].toLowerCase()}: ${top.onde_mais_gastou.join(', ')}`] : []),
+      ...(typeof parts.fim_de_semana === 'string' && parts.fim_de_semana !== 'sem compras com data' ? [`Fim de semana: ${parts.fim_de_semana}`] : []),
+    ];
+    if (items.length) blocks.push({ tipo: 'lista', itens: items });
+  }
+  return { ...answer, blocks };
+}
 
 export type ToolChatOutcome =
   | { kind: 'answer'; answer: StructuredAnswer }
@@ -76,9 +100,12 @@ export async function answerWithTools(
   const analysis = /\b(analis|analise|an[aá]lise|economiz|cortar|reduzir|diagn[oó]st|onde (?:posso )?(?:gastar menos|melhorar))/i.test(question);
   // Parte do mês / dia da semana: a pergunta pede períodos, nunca categorias.
   const periods = /\b(parte do m[eê]s|in[ií]cio do m[eê]s|come[cç]o do m[eê]s|meio do m[eê]s|fim do m[eê]s|final do m[eê]s|quinzena|fim de semana|final de semana|dia da semana|que dia|qual semana)/i.test(question);
-  const plan = parsePlannerOutput(await sendOnceMore(buildPlannerRequest(universe, history, today)));
+  const actionLike = /\b(apag|exclu|remov|lan[cç]|cadastr|adicion|marc[ae]|mud[ae]|troc[ae])/i.test(question);
+  // Rota já decidida pelo app: pula o planejador (metade dos tokens; o limite por minuto da Groq agradece).
+  const forced = (analysis || periods) && !actionLike;
+  const plan = forced ? null : parsePlannerOutput(await sendOnceMore(buildPlannerRequest(universe, history, today)));
   if (plan?.action) return { kind: 'action' };
-  if (!analysis && !periods) {
+  if (!forced) {
     if (!plan) return null;
     if (plan.calls.length === 0) return plan.reply ? { kind: 'text', text: plan.reply } : null;
   }
@@ -87,8 +114,7 @@ export async function answerWithTools(
   const closedOnly = /\bfechad|sem (?:contar )?(?:o )?m[eê]s atual|sem dezembro|tirando (?:o )?m[eê]s atual/i.test(question);
   let calls = closedOnly ? planned.map((call) => ({ ...call, args: { ...call.args, excluir_atual: true } })) : planned;
   const namedMonth = question.match(/\b(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|m[eê]s passado|este m[eê]s|esse m[eê]s)(?:\s+(?:de\s+)?(\d{4}))?/i);
-  const plannedMonth = planned.find((call) => typeof call.args?.mes === 'string')?.args?.mes as string | undefined;
-  const month = namedMonth ? plannedMonth ?? namedMonth[0] : undefined;
+  const month = namedMonth ? `${namedMonth[1]}${namedMonth[2] ? ` ${namedMonth[2]}` : ''}` : undefined;
   if (periods) {
     calls = [{ name: 'gastos_por_parte_do_mes', args: month ? { mes: month } : {} }, ...(analysis ? [{ name: 'onde_economizar', args: {} }] : [])];
   } else if (analysis) {
@@ -98,5 +124,6 @@ export async function answerWithTools(
   const guide = periods ? PERIODS_GUIDE : analysis ? ANALYSIS_GUIDE : '';
   const raw = await sendOnceMore(buildAnswerRequest(serializeToolResults(results), history, guide));
   const answer = parseStructuredAnswer(raw);
-  return answer ? { kind: 'answer', answer } : null;
+  if (!answer) return null;
+  return { kind: 'answer', answer: completeAnswer(answer, results, { analysis, periods }) };
 }
