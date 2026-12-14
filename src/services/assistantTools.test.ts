@@ -267,6 +267,16 @@ describe('análise e economia', () => {
     expect(system).toContain('JANTAR A DOIS');
     expect(system).not.toContain('PRESENTE DA ANA');
   });
+  it('comida: soma Alimentação com pizzaria e hambúrguer lançados em Lazer, sem chamar a IA', async () => {
+    const food: BudgetMonth = { ...november, bills: [], creditCardInvoices: [invoice('fd', 'Novembro', [['IFD*PIZZARIA', 8000, 'lazer'], ['Hambúrguer', 4000, 'lazer'], ['Cerveja', 3000, 'lazer'], ['Cinema', 5000, 'lazer'], ['Mercado Assai', 30000, 'alimentacao'], ['PIZZA DA ANA', 9900, 'lazer', 'THIRD_PARTY']])] };
+    const sent: unknown[] = [];
+    const outcome = await answerWithTools({ ...universe, months: [october, food, december] }, [{ role: 'user', content: 'Quanto gastei com comida em novembro?' }], async (request) => { sent.push(request); return '{}'; }, today);
+    expect(sent).toHaveLength(0);
+    const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
+    expect(text).toContain('Em novembro, comida somou **R$ 420,00** da sua parte: R$ 300,00 em Alimentação e **R$ 120,00** de comida que você lançou em Lazer. Bares e bebidas, também em Lazer, foram R$ 30,00.');
+    expect(text).toContain('Lazer de fato');
+    expect(text).not.toContain('PIZZA DA ANA');
+  });
   it('"apaga" com "fim do mês" segue pelo planejador (pode ser ação)', async () => {
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'apaga a compra do fim do mês' }], async () => '{"consultas":[],"acao":true}', today);
     expect(outcome).toEqual({ kind: 'action' });

@@ -60,11 +60,37 @@ export function localPlan(question: string, universe: AssistantUniverse): { call
   return { calls: [{ name: 'gastos_por_categoria', args: { ...(month ? { meses: [month] } : {}), ...(category ? { categorias: [category] } : {}) } }] };
 }
 
-export function buildDirectAnswer(results: ToolResult[], route: { analysis: boolean; periods: boolean }): StructuredAnswer | null {
+export function buildDirectAnswer(results: ToolResult[], route: { analysis: boolean; periods: boolean; food?: boolean }): StructuredAnswer | null {
   const data = (name: string) => results.find((result) => result.name === name && result.ok)?.data as Row | undefined;
   const savings = data('onde_economizar');
   const parts = data('gastos_por_parte_do_mes');
   const blocks: AnswerBlock[] = [];
+  const foodData = data('gastos_com_comida');
+  if (route.food && foodData) {
+    const v = foodData.valores_numero as Record<string, number>;
+    const months = ((foodData.meses as string[]) ?? []).map((month) => month.split(' ')[0].toLowerCase());
+    const period = months.length === 1 ? `Em ${months[0]}` : `Somando ${months.join(', ')}`;
+    const brl = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const inLazer = v.comida_fora + v.mercado;
+    blocks.push({ tipo: 'texto', texto: `${period}, comida somou **${brl(v.comida_total)}** da sua parte: ${brl(v.alimentacao)} em Alimentação e **${brl(inLazer)}** de comida que você lançou em Lazer.${v.bebidas > 0 ? ` Bares e bebidas, também em Lazer, foram ${brl(v.bebidas)}.` : ''}` });
+    blocks.push({ tipo: 'barras', titulo: 'Para onde foi (sua parte)', itens: [
+      { rotulo: 'Alimentação', valor: v.alimentacao, texto: brl(v.alimentacao) },
+      { rotulo: 'Comida fora (em Lazer)', valor: v.comida_fora, texto: brl(v.comida_fora) },
+      { rotulo: 'Mercado (em Lazer)', valor: v.mercado, texto: brl(v.mercado) },
+      { rotulo: 'Bares e bebidas (em Lazer)', valor: v.bebidas, texto: brl(v.bebidas) },
+      { rotulo: 'Lazer de fato', valor: v.lazer_resto, texto: brl(v.lazer_resto) },
+    ].filter((item) => item.valor > 0).sort((a, b) => b.valor - a.valor) });
+    const eatOut = (foodData.onde_mais_come_fora as string[]) ?? [];
+    const bars = (foodData.bares_que_mais_pesam as string[]) ?? [];
+    const items = [
+      ...(eatOut.length ? [`Onde mais come fora: ${eatOut.join(', ')}`] : []),
+      ...(bars.length ? [`Bares e bebidas: ${bars.join(', ')}`] : []),
+      ...(months.length > 1 ? (foodData.por_mes as string[]) : []),
+    ];
+    if (items.length) blocks.push({ tipo: 'lista', itens: items });
+    blocks.push({ tipo: 'aviso', texto: String(foodData.observacao) });
+    return { blocks, suggestions: ['Onde posso economizar?', 'E no mês passado?'] };
+  }
   if (route.periods) {
     if (!parts) return null;
     const rows = (parts.compras_do_dia_a_dia_por_parte as Array<{ parte: string; sua_parte: string; valor_numero: number; percentual: string; onde_mais_gastou: string[] }>) ?? [];
@@ -167,9 +193,11 @@ export async function answerWithTools(
   const analysis = /\b(analis|analise|an[aá]lise|economiz|cortar|reduzir|diagn[oó]st|onde (?:posso )?(?:gastar menos|melhorar))/i.test(question);
   // Parte do mês / dia da semana: a pergunta pede períodos, nunca categorias.
   const periods = /\b(parte do m[eê]s|in[ií]cio do m[eê]s|come[cç]o do m[eê]s|meio do m[eê]s|fim do m[eê]s|final do m[eê]s|quinzena|fim de semana|final de semana|dia da semana|que dia|qual semana)/i.test(question);
+  // Comida: soma Alimentação com o que foi lançado em Lazer mas é restaurante, lanche, delivery ou bar.
+  const food = /\b(comida|comer fora|como fora|comendo fora|restaurante\w*|delivery|ifood|lanche\w*|pizza\w*|hamb[uú]rguer\w*|bares|bar\b|bebida\w*|cerveja\w*)/i.test(question) && !analysis && !periods;
   const actionLike = /\b(apag|exclu|remov|lan[cç](?:a|ar|e)\b|cadastr|adicion|marc[ae]|mud[ae]|troc[ae])/i.test(question);
   // Rota já decidida pelo app: pula o planejador (metade dos tokens; o limite por minuto da Groq agradece).
-  const forced = (analysis || periods) && !actionLike;
+  const forced = (analysis || periods || food) && !actionLike;
   let plan: ReturnType<typeof parsePlannerOutput> = null;
   if (!forced) {
     try {
@@ -191,7 +219,9 @@ export async function answerWithTools(
   let calls = closedOnly ? planned.map((call) => ({ ...call, args: { ...call.args, excluir_atual: true } })) : planned;
   const namedMonth = question.match(/\b(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|m[eê]s passado|este m[eê]s|esse m[eê]s)(?:\s+(?:de\s+)?(\d{4}))?/i);
   const month = namedMonth ? `${namedMonth[1]}${namedMonth[2] ? ` ${namedMonth[2]}` : ''}` : undefined;
-  if (periods) {
+  if (food && !periods && !analysis) {
+    calls = [{ name: 'gastos_com_comida', args: month ? { mes: month } : {} }];
+  } else if (periods) {
     calls = [{ name: 'gastos_por_parte_do_mes', args: month ? { mes: month } : {} }, ...(analysis ? [{ name: 'onde_economizar', args: {} }] : [])];
   } else if (analysis) {
     calls = [{ name: 'onde_economizar', args: {} }, ...(month ? [{ name: 'resumo_mes', args: { mes: month } }] : [])];
@@ -199,7 +229,7 @@ export async function answerWithTools(
   const results = runAssistantTools(calls, universe, today);
   // Economia e parte do mês: o app monta a resposta inteira com os números prontos. O modelo
   // pequeno inventava a frase de abertura e pulava sugestões; assim não gasta token nenhum.
-  const direct = forced ? buildDirectAnswer(results, { analysis, periods }) : null;
+  const direct = forced ? buildDirectAnswer(results, { analysis, periods, food }) : null;
   if (direct) return { kind: 'answer', answer: direct };
   const guide = periods ? PERIODS_GUIDE : analysis ? ANALYSIS_GUIDE : '';
   const raw = await sendOnceMore(buildAnswerRequest(serializeToolResults(results), history, guide));

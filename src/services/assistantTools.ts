@@ -4,6 +4,7 @@ import { monthLabel, resolveMonthRef, type AssistantUniverse } from './assistant
 import { describeMonthStatus, findRepeatedCharges, getMonthStatus } from './assistantInsights';
 import { getFinancingPlans, getInstallmentPlans } from './monthOverview';
 import { getSpendingEntries, type SpendingEntry } from './spendingInsights';
+import { classifyFoodSpend, FOOD_KIND_LABELS, type FoodKind } from './foodSpending';
 
 /**
  * Ferramentas da IA. Em vez de mandar o app inteiro em texto para o modelo, ele escolhe quais
@@ -314,6 +315,15 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
       ? ` Seu melhor mês foi ${monthLabel(category.lowestMonth).split(' ')[0]}, com ${money(universe, category.lowest)}.` : '';
     suggestions.push(`${category.label}: média de ${money(universe, category.average)}/mês. Cortar 20% libera cerca de ${money(universe, Math.round(category.average * 0.2))}/mês.${best} Onde mais pesa: ${where}.`);
   }
+  // Comida lançada em Lazer: o usuário come fora e registra como lazer; a análise mostra separado.
+  const food = foodBreakdown(universe, months, src);
+  const eatOutAvg = Math.round(food.sum(food.buckets.comida_fora) / n);
+  const drinksAvg = Math.round(food.sum(food.buckets.bebidas) / n);
+  const foodAvg = Math.round(food.foodMonths.reduce((total, value) => total + value, 0) / n);
+  if (eatOutAvg + drinksAvg >= 5000) {
+    const lazerAvg = Math.round(food.lazerMonths.reduce((total, value) => total + value, 0) / n);
+    suggestions.push(`Dentro do Lazer (média ${money(universe, lazerAvg)}/mês), ${money(universe, eatOutAvg)} é comida fora e ${money(universe, drinksAvg)} é bar e bebida; lazer de fato é ${money(universe, Math.round(food.sum(food.buckets.lazer_resto) / n))}. Somando Alimentação, comida dá ${money(universe, foodAvg)}/mês. Onde mais come fora: ${food.top(food.buckets.comida_fora, 3).join(', ')}.`);
+  }
   if (activeSubscriptions.length) suggestions.push(`Assinaturas ativas: ${activeSubscriptions.length}, somando cerca de ${money(universe, subscriptionsCents)}/mês (${activeSubscriptions.slice(0, 6).map((charge) => `${cleanName(charge.name)} ${money(universe, charge.averageCents)}`).join(', ')}). Cancelar a que menos usa é economia certa todo mês.`);
   if (stoppedSubscriptions.length) suggestions.push(`Não vieram em ${monthLabel(lastClosed).split(' ')[0]}: ${stoppedSubscriptions.slice(0, 6).map((charge) => cleanName(charge.name)).join(', ')}. Se cancelou, já é economia; se não, confira se a cobrança mudou de cartão.`);
   if (parts.purchaseTotal > 0 && parts.weekendCents / parts.purchaseTotal >= 0.4) suggestions.push(`Fim de semana: ${pct(parts.weekendCents, parts.purchaseTotal)} das suas compras do dia a dia caem no sábado e domingo (${money(universe, Math.round(parts.weekendCents / n))}/mês). Um teto para o fim de semana é onde o corte rende mais.`);
@@ -333,6 +343,7 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
   return {
     base: `média de ${months.map((month) => monthLabel(month).split(' ')[0]).join(', ')} (meses fechados)`,
     media_mensal_compras_do_dia_a_dia: money(universe, averageDaily),
+    comida_de_verdade_por_mes: money(universe, foodAvg),
     compras_do_dia_a_dia_por_categoria: categories.slice(0, 8).map((item) => ({
       categoria: item.label,
       media_por_mes: money(universe, item.average),
@@ -343,6 +354,57 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
     sugestoes_prontas: suggestions.length ? suggestions : ['Seus gastos do dia a dia são baixos nos meses fechados: não há uma categoria que pese a ponto de valer um corte.'],
     custos_fixos_que_nao_sao_corte_rapido: [...fixed.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, cents]) => `${label} ${money(universe, Math.round(cents / n))}/mês`),
     ...(currentMonth ? { mes_atual: currentMonth } : {}),
+  };
+}
+
+/** Comida de verdade: Alimentação + o que foi lançado em Lazer mas é comida, bar ou mercado. */
+export function foodBreakdown(universe: AssistantUniverse, months: BudgetMonth[], src: ToolSource) {
+  type Bucket = { cents: number[]; places: Map<string, { cents: number; count: number }> };
+  const make = (): Bucket => ({ cents: months.map(() => 0), places: new Map() });
+  const buckets = { alimentacao: make(), comida_fora: make(), bebidas: make(), mercado: make(), lazer_resto: make() };
+  months.forEach((month, index) => {
+    for (const entry of getSpendingEntries(month, chartSource(src), true)) {
+      if (entry.isRefund || entry.cents <= 0 || entry.owner === 'THIRD_PARTY') continue;
+      let bucket: Bucket | undefined;
+      if (entry.category === 'alimentacao') bucket = buckets.alimentacao;
+      else if (entry.category === 'lazer') {
+        const kind: FoodKind | null = classifyFoodSpend(entry.merchant);
+        bucket = kind ? buckets[kind] : buckets.lazer_resto;
+      }
+      if (!bucket) continue;
+      bucket.cents[index] += entry.cents;
+      const name = cleanName(entry.merchant);
+      const place = bucket.places.get(name) ?? { cents: 0, count: 0 };
+      place.cents += entry.cents;
+      place.count += 1;
+      bucket.places.set(name, place);
+    }
+  });
+  const sum = (bucket: Bucket) => bucket.cents.reduce((total, value) => total + value, 0);
+  const top = (bucket: Bucket, limit = 5) => [...bucket.places.entries()].sort((a, b) => b[1].cents - a[1].cents).slice(0, limit).map(([name, info]) => `${name} (${info.count}x, ${money(universe, info.cents)})`);
+  const foodMonths = months.map((_, index) => buckets.alimentacao.cents[index] + buckets.comida_fora.cents[index] + buckets.mercado.cents[index]);
+  const lazerMonths = months.map((_, index) => buckets.comida_fora.cents[index] + buckets.bebidas.cents[index] + buckets.mercado.cents[index] + buckets.lazer_resto.cents[index]);
+  return {
+    buckets, sum, top, foodMonths, lazerMonths,
+    data: {
+      meses: months.map((month) => monthLabel(month)),
+      comida_total_sua_parte: money(universe, foodMonths.reduce((total, value) => total + value, 0)),
+      por_mes: months.map((month, index) => `${monthLabel(month).split(' ')[0]}: comida ${money(universe, foodMonths[index])} (Alimentação ${money(universe, buckets.alimentacao.cents[index])} + comida em Lazer ${money(universe, buckets.comida_fora.cents[index] + buckets.mercado.cents[index])}); bares ${money(universe, buckets.bebidas.cents[index])}`),
+      alimentacao_categoria: money(universe, sum(buckets.alimentacao)),
+      lancado_em_lazer: {
+        [FOOD_KIND_LABELS.comida_fora]: money(universe, sum(buckets.comida_fora)),
+        [FOOD_KIND_LABELS.bebidas]: money(universe, sum(buckets.bebidas)),
+        [FOOD_KIND_LABELS.mercado]: money(universe, sum(buckets.mercado)),
+        'Lazer de fato (cinema, ingresso, viagem e outros)': money(universe, sum(buckets.lazer_resto)),
+      },
+      onde_mais_come_fora: top(buckets.comida_fora),
+      bares_que_mais_pesam: top(buckets.bebidas, 3),
+      valores_numero: {
+        alimentacao: sum(buckets.alimentacao) / 100, comida_fora: sum(buckets.comida_fora) / 100, mercado: sum(buckets.mercado) / 100,
+        bebidas: sum(buckets.bebidas) / 100, lazer_resto: sum(buckets.lazer_resto) / 100, comida_total: foodMonths.reduce((total, value) => total + value, 0) / 100,
+      },
+      observacao: 'Só a sua parte. A categoria que você escolheu não muda: o app reconhece comida e bar pelo nome da compra.',
+    },
   };
 }
 
@@ -453,6 +515,18 @@ export const ASSISTANT_TOOLS: Record<string, Tool> = {
     description: 'Onde economizar, pronto: compras do dia a dia por categoria (média dos meses fechados e melhor mês), estabelecimentos que mais pesam, assinaturas, sugestões já calculadas e custos fixos separados. Use para "onde posso economizar", "o que cortar", análise.',
     args: '{"ultimos"?: 3, "fonte"?: "tudo"|"cartao"|"conta"}',
     run: (universe, args, today) => savingsPlan(universe, args, today),
+  },
+  gastos_com_comida: {
+    description: 'Quanto vai em comida de verdade: Alimentação + o que foi lançado em Lazer mas é comida fora (pizzaria, hambúrguer, iFood, restaurante), bares/bebidas ou mercado; e quanto é lazer de fato. Use para "comida", "comer fora", "restaurante", "delivery", "bar".',
+    args: '{"mes"?: "Novembro 2026", "meses"?: [...], "ultimos"?: 3}',
+    run: (universe, args, today) => {
+      const calendar = universe.months.find((month) => getMonthStatus(month, today) === 'current');
+      const months = args.mes || Array.isArray(args.meses)
+        ? resolveMonths(universe, args, today)
+        : resolveMonths(universe, { ultimos: 3, ...(calendar ? { ate: monthLabel(calendar) } : {}), ...args, excluir_atual: true }, today).filter((month) => getMonthStatus(month, today) === 'closed');
+      if (months.length === 0) throw new Error('mês não cadastrado');
+      return foodBreakdown(universe, months, source(args.fonte)).data;
+    },
   },
   gastos_por_parte_do_mes: {
     description: 'Compras do dia a dia por parte do mês (início 1–10, meio 11–20, fim 21+), dia da semana e fim de semana, com onde mais gastou em cada parte; contas pelo vencimento. Use para "em qual parte do mês gasto mais", "começo ou fim do mês", "fim de semana".',
