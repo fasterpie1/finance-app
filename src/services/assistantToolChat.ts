@@ -72,7 +72,7 @@ export function buildDirectAnswer(results: ToolResult[], route: { analysis: bool
     const period = months.length === 1 ? `Em ${months[0]}` : `Somando ${months.join(', ')}`;
     const brl = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     const inLazer = v.comida_fora + v.mercado;
-    blocks.push({ tipo: 'texto', texto: `${period}, comida somou **${brl(v.comida_total)}** da sua parte: ${brl(v.alimentacao)} em Alimentação e **${brl(inLazer)}** de comida que você lançou em Lazer.${v.bebidas > 0 ? ` Bares e bebidas, também em Lazer, foram ${brl(v.bebidas)}.` : ''}` });
+    blocks.push({ tipo: 'texto', texto: `${period}, comida somou **${brl(v.comida_total)}** da sua parte: ${brl(v.alimentacao)} em Alimentação${inLazer > 0 ? ` e **${brl(inLazer)}** de comida que você lançou em Lazer` : ', sem comida lançada em Lazer'}.${v.bebidas > 0 ? ` Bares e bebidas, também em Lazer, foram ${brl(v.bebidas)}.` : ''}` });
     blocks.push({ tipo: 'barras', titulo: 'Para onde foi (sua parte)', itens: [
       { rotulo: 'Alimentação', valor: v.alimentacao, texto: brl(v.alimentacao) },
       { rotulo: 'Comida fora (em Lazer)', valor: v.comida_fora, texto: brl(v.comida_fora) },

@@ -209,7 +209,8 @@ describe('análise e economia', () => {
     expect(sent).toHaveLength(0);
     const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
     expect(text).toContain('Pela média de Outubro, Novembro (meses fechados), suas compras do dia a dia somam **R$ 146,53/mês**. Dezembro (em andamento) soma R$ 0,00');
-    expect(text).toContain('Lazer: média de R$ 146,53/mês. Cortar 20% libera cerca de R$ 29,31/mês. Seu melhor mês foi Outubro, com R$ 79,00. Onde mais pesa: IFD PIZZARIA');
+    expect(text).toContain('Lazer: média de R$ 146,53/mês (R$ 146,53 é comida fora). Cortar 20% libera cerca de R$ 29,31/mês. Seu melhor mês foi Outubro, com R$ 79,00. Onde mais pesa: IFD PIZZARIA');
+    expect(text).toContain('Comida no total (Alimentação + o que você lançou em Lazer): R$ 146,53/mês');
     expect(text).toContain('Assinaturas ativas: 2');
     expect(text).toContain('Custos fixos ficam fora dos cortes rápidos (só renegociando): Outros R$ 240,00/mês');
   });

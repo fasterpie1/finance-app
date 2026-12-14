@@ -306,6 +306,18 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
   const stoppedSubscriptions = subscriptions.filter((charge) => !activeSubscriptions.includes(charge));
   const subscriptionsCents = activeSubscriptions.reduce((sum, charge) => sum + charge.averageCents, 0);
   const parts = monthParts(universe, months, src);
+  // Comida lançada em Lazer: o usuário come fora e registra como lazer; a análise mostra separado.
+  const food = foodBreakdown(universe, months, src);
+  const eatOutAvg = Math.round(food.sum(food.buckets.comida_fora) / n);
+  const drinksAvg = Math.round(food.sum(food.buckets.bebidas) / n);
+  const foodAvg = Math.round(food.foodMonths.reduce((total, value) => total + value, 0) / n);
+  const restAvg = Math.round(food.sum(food.buckets.lazer_resto) / n);
+  const insideParts = [
+    eatOutAvg > 0 ? `${money(universe, eatOutAvg)} é comida fora` : '',
+    drinksAvg > 0 ? `${money(universe, drinksAvg)} é bar e bebida` : '',
+    restAvg > 0 ? `${money(universe, restAvg)} é lazer de fato` : '',
+  ].filter(Boolean);
+  const lazerInside = eatOutAvg + drinksAvg >= 5000 ? ` (${insideParts.join(', ').replace(/, ([^,]*)$/, ' e $1')})` : '';
   const suggestions: string[] = [];
   // Corte de 20% sobre a média: conta transparente, que não depende de um mês fora da curva
   // (mês com fatura incompleta faria "repetir o menor mês" parecer uma economia enorme).
@@ -313,17 +325,10 @@ function savingsPlan(universe: AssistantUniverse, args: ToolArgs, today: Date) {
     const where = category.top.map(([name, info]) => `${name} (${info.count}x, ${money(universe, info.cents)})`).join(', ');
     const best = n > 1 && category.lowest >= category.average * 0.4 && category.lowest < category.average
       ? ` Seu melhor mês foi ${monthLabel(category.lowestMonth).split(' ')[0]}, com ${money(universe, category.lowest)}.` : '';
-    suggestions.push(`${category.label}: média de ${money(universe, category.average)}/mês. Cortar 20% libera cerca de ${money(universe, Math.round(category.average * 0.2))}/mês.${best} Onde mais pesa: ${where}.`);
+    const inside = category.label === 'Lazer' ? lazerInside : '';
+    suggestions.push(`${category.label}: média de ${money(universe, category.average)}/mês${inside}. Cortar 20% libera cerca de ${money(universe, Math.round(category.average * 0.2))}/mês.${best} Onde mais pesa: ${where}.`);
   }
-  // Comida lançada em Lazer: o usuário come fora e registra como lazer; a análise mostra separado.
-  const food = foodBreakdown(universe, months, src);
-  const eatOutAvg = Math.round(food.sum(food.buckets.comida_fora) / n);
-  const drinksAvg = Math.round(food.sum(food.buckets.bebidas) / n);
-  const foodAvg = Math.round(food.foodMonths.reduce((total, value) => total + value, 0) / n);
-  if (eatOutAvg + drinksAvg >= 5000) {
-    const lazerAvg = Math.round(food.lazerMonths.reduce((total, value) => total + value, 0) / n);
-    suggestions.push(`Dentro do Lazer (média ${money(universe, lazerAvg)}/mês), ${money(universe, eatOutAvg)} é comida fora e ${money(universe, drinksAvg)} é bar e bebida; lazer de fato é ${money(universe, Math.round(food.sum(food.buckets.lazer_resto) / n))}. Somando Alimentação, comida dá ${money(universe, foodAvg)}/mês. Onde mais come fora: ${food.top(food.buckets.comida_fora, 3).join(', ')}.`);
-  }
+  if (eatOutAvg >= 5000) suggestions.push(`Comida no total (Alimentação + o que você lançou em Lazer): ${money(universe, foodAvg)}/mês. Onde mais come fora: ${food.top(food.buckets.comida_fora, 3).join(', ')}.`);
   if (activeSubscriptions.length) suggestions.push(`Assinaturas ativas: ${activeSubscriptions.length}, somando cerca de ${money(universe, subscriptionsCents)}/mês (${activeSubscriptions.slice(0, 6).map((charge) => `${cleanName(charge.name)} ${money(universe, charge.averageCents)}`).join(', ')}). Cancelar a que menos usa é economia certa todo mês.`);
   if (stoppedSubscriptions.length) suggestions.push(`Não vieram em ${monthLabel(lastClosed).split(' ')[0]}: ${stoppedSubscriptions.slice(0, 6).map((charge) => cleanName(charge.name)).join(', ')}. Se cancelou, já é economia; se não, confira se a cobrança mudou de cartão.`);
   if (parts.purchaseTotal > 0 && parts.weekendCents / parts.purchaseTotal >= 0.4) suggestions.push(`Fim de semana: ${pct(parts.weekendCents, parts.purchaseTotal)} das suas compras do dia a dia caem no sábado e domingo (${money(universe, Math.round(parts.weekendCents / n))}/mês). Um teto para o fim de semana é onde o corte rende mais.`);
@@ -364,7 +369,8 @@ export function foodBreakdown(universe: AssistantUniverse, months: BudgetMonth[]
   const buckets = { alimentacao: make(), comida_fora: make(), bebidas: make(), mercado: make(), lazer_resto: make() };
   months.forEach((month, index) => {
     for (const entry of getSpendingEntries(month, chartSource(src), true)) {
-      if (entry.isRefund || entry.cents <= 0 || entry.owner === 'THIRD_PARTY') continue;
+      // Mesmo recorte das compras do dia a dia (sem parcelas e contas), para os números baterem.
+      if (!isDailySpend(entry) || entry.owner === 'THIRD_PARTY') continue;
       let bucket: Bucket | undefined;
       if (entry.category === 'alimentacao') bucket = buckets.alimentacao;
       else if (entry.category === 'lazer') {
