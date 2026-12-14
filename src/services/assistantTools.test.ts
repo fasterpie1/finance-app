@@ -203,20 +203,15 @@ describe('pedido de mudança no planejador', () => {
 });
 
 describe('análise e economia', () => {
-  it('pedido de análise vai direto às contas prontas de economia, sem gastar o planejador', async () => {
+  it('pedido de análise: o app monta a resposta inteira, sem chamar a IA', async () => {
     const sent: Array<Record<string, unknown>> = [];
-    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Vendo minhas compras no cartão e pix onde posso economizar?' }], async (request) => { sent.push(request); return '{"blocos":[{"tipo":"texto","texto":"ok"},{"tipo":"aviso","texto":"renegocie os custos listados no relatório"}]}'; }, today);
-    expect(sent).toHaveLength(1);
-    const system = String((sent[0].messages as Array<{ content: string }>)[0].content).replace(/[\u00a0\u202f]/g, ' ');
-    expect(system).toContain('ANÁLISE PEDIDA');
-    expect(system).toContain('"base":"média de Outubro, Novembro (meses fechados)"');
-    expect(system).toContain('Lazer: média de R$ 146,53/mês. Cortar 20% libera cerca de R$ 29,31/mês. Seu melhor mês foi Outubro, com R$ 79,00. Onde mais pesa: IFD PIZZARIA');
-    // Dezembro está em andamento: vem em frase pronta e nunca entra na média.
-    expect(system).toContain('Dezembro (em andamento) soma R$ 0,00 em compras do dia a dia até agora');
-    // O aviso vago do modelo sai; entra o aviso do app com os custos fixos de verdade.
-    const avisos = outcome?.kind === 'answer' ? outcome.answer.blocks.filter((block) => block.tipo === 'aviso') : [];
-    expect(avisos).toHaveLength(1);
-    expect(JSON.stringify(avisos[0]).replace(/[\u00a0\u202f]/g, ' ')).toContain('Custos fixos ficam fora dos cortes rápidos (só renegociando): Outros R$ 240,00/mês');
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Vendo minhas compras no cartão e pix onde posso economizar?' }], async (request) => { sent.push(request); return '{}'; }, today);
+    expect(sent).toHaveLength(0);
+    const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
+    expect(text).toContain('Pela média de Outubro, Novembro (meses fechados), suas compras do dia a dia somam **R$ 146,53/mês**. Dezembro (em andamento) soma R$ 0,00');
+    expect(text).toContain('Lazer: média de R$ 146,53/mês. Cortar 20% libera cerca de R$ 29,31/mês. Seu melhor mês foi Outubro, com R$ 79,00. Onde mais pesa: IFD PIZZARIA');
+    expect(text).toContain('Assinaturas ativas: 2');
+    expect(text).toContain('Custos fixos ficam fora dos cortes rápidos (só renegociando): Outros R$ 240,00/mês');
   });
   it('assinatura que parou de vir não entra na soma das ativas', () => {
     const [result] = runAssistantTools([{ name: 'onde_economizar', args: {} }], { ...universe, months: [october, { ...november, bills: [], creditCardInvoices: [invoice('in', 'Novembro', [['IFD*PIZZARIA', 11406, 'lazer']])] }, { ...december, creditCardInvoices: [] }] }, today);
@@ -224,17 +219,14 @@ describe('análise e economia', () => {
     expect(text).not.toContain('Assinaturas ativas');
     expect(text).toContain('Não vieram em Novembro: MP MELIMAIS');
   });
-  it('"em qual parte do mês" responde por períodos, com o mês citado', async () => {
+  it('"em qual parte do mês" responde por períodos, com o mês citado, sem chamar a IA', async () => {
     const sent: Array<Record<string, unknown>> = [];
-    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Em qual parte do mês gastei mais em novembro?' }], async (request) => { sent.push(request); return '{"blocos":[{"tipo":"texto","texto":"ok"}]}'; }, today);
-    expect(sent).toHaveLength(1);
-    const system = String((sent[0].messages as Array<{ content: string }>)[0].content).replace(/[\u00a0\u202f]/g, ' ');
-    expect(system).toContain('PERGUNTA SOBRE PARTE DO MÊS');
-    expect(system).toContain('"meses":["Novembro 2026 (fechado)"]');
-    expect(system).toContain('"parte_com_mais_compras":"Início (dias 1 a 10): R$ 214,06 (100% das compras)"');
-    expect(system).not.toContain('"ferramenta":"gastos_por_categoria"');
-    // Se o modelo esquecer, o app completa com onde mais gastou.
-    expect(JSON.stringify(outcome)).toContain('Onde mais gastou no início: IFD PIZZARIA');
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Em qual parte do mês gastei mais em novembro?' }], async (request) => { sent.push(request); return '{}'; }, today);
+    expect(sent).toHaveLength(0);
+    const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
+    expect(text).toContain('Em novembro, você gasta mais no **início do mês** (dias 1 a 10): **R$ 214,06**, 100% das compras do dia a dia.');
+    expect(text).toContain('Onde mais gastou no início: IFD PIZZARIA R$ 114,06, JANTAR R$ 100,00');
+    expect(text).not.toContain('Lazer');
   });
   it('"apaga" com "fim do mês" segue pelo planejador (pode ser ação)', async () => {
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'apaga a compra do fim do mês' }], async () => '{"consultas":[],"acao":true}', today);

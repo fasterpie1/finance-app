@@ -41,6 +41,48 @@ let wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, 
 /** Para testes: troca a espera real por uma imediata. */
 export function setToolChatWait(fn: (ms: number) => Promise<void>) { wait = fn; }
 
+type Row = Record<string, unknown>;
+
+export function buildDirectAnswer(results: ToolResult[], route: { analysis: boolean; periods: boolean }): StructuredAnswer | null {
+  const data = (name: string) => results.find((result) => result.name === name && result.ok)?.data as Row | undefined;
+  const savings = data('onde_economizar');
+  const parts = data('gastos_por_parte_do_mes');
+  const blocks: AnswerBlock[] = [];
+  if (route.periods) {
+    if (!parts) return null;
+    const rows = (parts.compras_do_dia_a_dia_por_parte as Array<{ parte: string; sua_parte: string; valor_numero: number; percentual: string; onde_mais_gastou: string[] }>) ?? [];
+    const months = ((parts.meses as string[]) ?? []).map((month) => month.replace(/ \(.*\)$/, '').split(' ')[0].toLowerCase());
+    const period = months.length === 1 ? `Em ${months[0]}` : `Somando ${months.join(', ')}`;
+    const total = rows.reduce((sum, row) => sum + row.valor_numero, 0);
+    if (total === 0) {
+      blocks.push({ tipo: 'texto', texto: `${period}, não há compras do dia a dia com data para dividir por parte do mês.` });
+    } else {
+      const top = [...rows].sort((a, b) => b.valor_numero - a.valor_numero)[0];
+      const weekend = typeof parts.fim_de_semana === 'string' ? ` No fim de semana ficaram ${parts.fim_de_semana.replace(' das compras, sábado e domingo', ' das compras')}.` : '';
+      blocks.push({ tipo: 'texto', texto: `${period}, você gasta mais no **${top.parte.split(' (')[0].toLowerCase()} do mês** (${top.parte.match(/\((.*)\)/)?.[1] ?? ''}): **${top.sua_parte}**, ${top.percentual} das compras do dia a dia.${weekend}` });
+      blocks.push({ tipo: 'barras', titulo: 'Compras do dia a dia por parte do mês', itens: rows.map((row) => ({ rotulo: row.parte, valor: row.valor_numero, texto: row.sua_parte })).sort((a, b) => b.valor - a.valor) });
+      const items = [
+        ...(top.onde_mais_gastou.length ? [`Onde mais gastou no ${top.parte.split(' (')[0].toLowerCase()}: ${top.onde_mais_gastou.join(', ')}`] : []),
+        ...(typeof parts.dia_da_semana_que_mais_gasta === 'string' && total > 0 ? [`Dia da semana com mais gasto: ${parts.dia_da_semana_que_mais_gasta}`] : []),
+        ...(route.analysis && top.percentual ? [`Para economizar, o ${top.parte.split(' (')[0].toLowerCase()} do mês é onde um teto de gastos rende mais.`] : []),
+      ];
+      if (items.length) blocks.push({ tipo: 'lista', itens: items });
+    }
+    blocks.push({ tipo: 'aviso', texto: 'Conta pela data da compra, sem parcelas, assinaturas e contas fixas (essas caem no vencimento).' });
+    return { blocks, suggestions: route.analysis ? ['Quais compras de lazer?', 'Quais assinaturas eu pago?'] : ['Onde posso economizar?', 'E no mês passado?'] };
+  }
+  if (!route.analysis || !savings) return null;
+  const categories = (savings.compras_do_dia_a_dia_por_categoria as Array<{ categoria: string; media_por_mes: string; valor_numero: number }>) ?? [];
+  const current = savings.mes_atual as { resumo_pronto?: string } | undefined;
+  blocks.push({ tipo: 'texto', texto: `Pela ${String(savings.base)}, suas compras do dia a dia somam **${String(savings.media_mensal_compras_do_dia_a_dia)}/mês**.${current?.resumo_pronto ? ` ${current.resumo_pronto}` : ''}` });
+  if (categories.length) blocks.push({ tipo: 'barras', titulo: 'Compras do dia a dia · média por mês', itens: categories.map((row) => ({ rotulo: row.categoria, valor: row.valor_numero, texto: row.media_por_mes })).sort((a, b) => b.valor - a.valor) });
+  const suggestions = (savings.sugestoes_prontas as string[]) ?? [];
+  if (suggestions.length) blocks.push({ tipo: 'lista', itens: suggestions });
+  const fixed = (savings.custos_fixos_que_nao_sao_corte_rapido as string[]) ?? [];
+  blocks.push({ tipo: 'aviso', texto: `${fixed.length ? `Custos fixos ficam fora dos cortes rápidos (só renegociando): ${fixed.join(', ')}. ` : ''}As economias são estimativas.` });
+  return { blocks, suggestions: ['Em qual parte do mês gasto mais?', 'Quais compras de lazer?'] };
+}
+
 /** Partes que não podem faltar e não dependem do modelo lembrar: custos fixos e onde mais gastou. */
 function completeAnswer(answer: StructuredAnswer, results: ToolResult[], route: { analysis: boolean; periods: boolean }): StructuredAnswer {
   const data = (name: string) => results.find((result) => result.name === name && result.ok)?.data as Record<string, unknown> | undefined;
@@ -121,6 +163,10 @@ export async function answerWithTools(
     calls = [{ name: 'onde_economizar', args: {} }, ...(month ? [{ name: 'resumo_mes', args: { mes: month } }] : [])];
   }
   const results = runAssistantTools(calls, universe, today);
+  // Economia e parte do mês: o app monta a resposta inteira com os números prontos. O modelo
+  // pequeno inventava a frase de abertura e pulava sugestões; assim não gasta token nenhum.
+  const direct = forced ? buildDirectAnswer(results, { analysis, periods }) : null;
+  if (direct) return { kind: 'answer', answer: direct };
   const guide = periods ? PERIODS_GUIDE : analysis ? ANALYSIS_GUIDE : '';
   const raw = await sendOnceMore(buildAnswerRequest(serializeToolResults(results), history, guide));
   const answer = parseStructuredAnswer(raw);
