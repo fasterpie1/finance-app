@@ -308,6 +308,95 @@ interface InvoiceTransactionsProps {
   hideValues?: boolean;
 }
 
+interface CardInvoiceHeroProps {
+  monthName: string;
+  totalCents: number;
+  personalCents: number;
+  thirdPartyCents: number;
+  /** Tudo o que falta pagar no cartão, somando os meses (parcelas futuras incluídas). */
+  debtCents: number;
+  /** Sem cartões cadastrados: a fatura única, com pagar, vencimento e lembrete aqui mesmo. */
+  singleBar?: InvoiceBar;
+  /** Com cartões cadastrados, cada um tem o seu bloco na lista; aqui só o total. */
+  cardCount: number;
+  hideValues: boolean;
+}
+
+function CardInvoiceHero({ monthName, totalCents, personalCents, thirdPartyCents, debtCents, singleBar, cardCount, hideValues }: CardInvoiceHeroProps) {
+  const { formatMoney, t, locale } = usePreferences();
+  const [editingDue, setEditingDue] = useState(false);
+  const [dueDraft, setDueDraft] = useState(String(singleBar?.dueDay ?? ''));
+  const money = (cents: number) => (hideValues ? '••••' : formatMoney(centsToAmount(cents)));
+  const personalShare = totalCents > 0 ? Math.min(100, Math.max(0, (personalCents / totalCents) * 100)) : 0;
+  const isPaid = Boolean(singleBar?.isPaid && singleBar.hasItems);
+  const futureDebtCents = debtCents - (isPaid ? 0 : totalCents);
+  const saveDue = () => {
+    const value = Number(dueDraft);
+    if (!singleBar || value < 1 || value > 31) return;
+    singleBar.onSaveDueDay(value);
+    setEditingDue(false);
+  };
+  return (
+    <section className={`cc-hero${isPaid ? ' is-paid' : ''}`} aria-label={locale === 'en' ? 'Card invoice' : 'Fatura do cartão'}>
+      <div className="cc-hero-top">
+        <span className="cc-hero-eyebrow">
+          {cardCount > 1
+            ? (locale === 'en' ? `${cardCount} card invoices` : `${cardCount} faturas de cartão`)
+            : (locale === 'en' ? `${monthName} invoice` : `Fatura de ${monthName.toLowerCase()}`)}
+        </span>
+        {singleBar?.hasItems && <span className={`cc-hero-status${isPaid ? ' is-paid' : ''}`}>{isPaid ? (locale === 'en' ? 'Paid' : 'Paga') : (locale === 'en' ? 'Open' : 'Em aberto')}</span>}
+      </div>
+      <strong className="cc-hero-total privacy-mask">{money(totalCents)}</strong>
+      {singleBar && (
+        <div className="cc-hero-due">
+          {editingDue ? (
+            <span className="cc-hero-due-edit">
+              {locale === 'en' ? 'Due day' : 'Vence dia'}
+              <input inputMode="numeric" autoFocus value={dueDraft} onChange={(event) => setDueDraft(event.target.value.replace(/\D/g, '').slice(0, 2))} onKeyDown={(event) => { if (event.key === 'Enter') saveDue(); if (event.key === 'Escape') setEditingDue(false); }} aria-label={locale === 'en' ? 'Due day' : 'Dia do vencimento'} />
+              <button type="button" onClick={saveDue}>OK</button>
+            </span>
+          ) : (
+            <button type="button" className="cc-hero-due-button" onClick={() => { setDueDraft(String(singleBar.dueDay ?? '')); setEditingDue(true); }}>
+              {singleBar.dueDay ? (locale === 'en' ? `Due on day ${singleBar.dueDay}` : `Vence dia ${singleBar.dueDay}`) : (locale === 'en' ? 'Set due day' : 'Definir vencimento')}
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+            </button>
+          )}
+        </div>
+      )}
+
+      {totalCents > 0 && (
+        <div className="cc-hero-split">
+          <div className="cc-hero-bar" aria-hidden="true">
+            <span className="is-mine" style={{ width: `${personalShare}%` }} />
+            <span className="is-others" style={{ width: `${100 - personalShare}%` }} />
+          </div>
+          <div className="cc-hero-legend">
+            <span><i className="is-mine" />{t('myInvoiceShare')}<b className="privacy-mask">{money(personalCents)}</b></span>
+            {thirdPartyCents > 0 && <span><i className="is-others" />{locale === 'en' ? 'Others' : 'De terceiros'}<b className="privacy-mask">{money(thirdPartyCents)}</b></span>}
+          </div>
+        </div>
+      )}
+
+      {singleBar?.hasItems && (
+        <div className="cc-hero-actions">
+          <button type="button" className={`cc-hero-pay${isPaid ? ' is-paid' : ''}`} onClick={singleBar.onTogglePaid} aria-pressed={isPaid}>
+            {isPaid ? (locale === 'en' ? '✓ Paid — undo' : '✓ Paga · desfazer') : t('markAsPaid')}
+          </button>
+          {singleBar.onCalendarReminder && (
+            <button type="button" className={`cc-hero-icon${singleBar.calendarAdded ? ' is-on' : ''}`} onClick={singleBar.onCalendarReminder} disabled={singleBar.calendarLoading} aria-label={locale === 'en' ? 'Due date reminder' : 'Lembrete do vencimento'} title={locale === 'en' ? 'Due date reminder' : 'Lembrete do vencimento'}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />{singleBar.calendarAdded ? <path d="m9 16 2 2 4-4" /> : <path d="M12 14v4M10 16h4" />}</svg>
+            </button>
+          )}
+        </div>
+      )}
+
+      {futureDebtCents > 100 && (
+        <p className="cc-hero-debt">{locale === 'en' ? 'Installments still to come' : 'Parcelas que ainda vêm nos próximos meses'}<b className="privacy-mask">{money(futureDebtCents)}</b></p>
+      )}
+    </section>
+  );
+}
+
 function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, monthBills, allMonths, knownThirdPartyNames, bars, paymentCards, userId, onUpdate, onTogglePaid, onSaveBill, onDeleteBill, onAddReimbursement, onRemoveReimbursement, hideValues }: InvoiceTransactionsProps) {
   const { formatMoney, typeLabel, categoryColor, categoryLabel, t, locale } = usePreferences();
   const ownerOptions = getOwnerOptions(t);
@@ -317,8 +406,6 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
   const [splitDrafts, setSplitDrafts] = useState<Record<string, string[]>>({});
   // Lançamento da fatura compacto: os campos de edição abrem só no lançamento tocado.
   const [openTransactionId, setOpenTransactionId] = useState<string | null>(null);
-  const summaryRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef({ active: false, startX: 0, scrollLeft: 0 });
   const { toggle, isExpanded } = useCollapsedCardGroups();
   const allTransactions = invoices.flatMap((invoice) => invoice.transactions);
   // Resumo e chips valem para o mês inteiro: por cartão só muda a lista que fica dentro do bloco.
@@ -404,18 +491,22 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
   const rowsList = (rows: CreditCardTransaction[], bills: Bill[]) => (
     rows.length + bills.length === 0
       ? <div className="transactions-empty">{t('noTransactionsInFilter')}</div>
-      : <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      : <div className="cc-tx-list">
       {rows.map((transaction) => (
-        <div key={transaction.id} className={`cc-transaction-row${openTransactionId === transaction.id ? ' is-open' : ''}`} style={{ background: '#131313', border: '1px solid #1e1e1e', borderRadius: 10, padding: '11px 14px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div key={transaction.id} className={`cc-transaction-row${openTransactionId === transaction.id ? ' is-open' : ''}`} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          {/* Mesmo círculo do Extrato, na cor da categoria. */}
+          <span className="cc-tx-mark" aria-hidden="true" style={{ color: transaction.category ? categoryColor(transaction.category) : '#8b8b8b' }}>
+            {(transaction.category ? categoryLabel(transaction.category) : '?').slice(0, 1)}
+          </span>
           <div style={{ flex: '1 1 0', minWidth: 0 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <strong className="cc-merchant" style={{ fontSize: 13, color: '#d4d4d4' }}>{transaction.merchant}</strong>
+              <strong className="cc-merchant" style={{ fontSize: 14, color: '#ececec' }}>{transaction.merchant}</strong>
               {transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1 && <span style={{ fontSize: 10, color: '#9a9a9a' }}>{typeLabel('parcela')} {transaction.installmentCurrent}/{transaction.installmentTotal}</span>}
-              {!(transaction.type === 'INSTALLMENT' && transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1) && <span style={{ fontSize: 10, color: '#9a9a9a' }}>{transactionTypeLabels[locale][transaction.type]}</span>}
+              {/* "Compra" em toda linha era ruído: o rótulo só aparece no que foge do comum (estorno, tarifa…). */}
+              {transaction.type !== 'PURCHASE' && !(transaction.type === 'INSTALLMENT' && transaction.installmentCurrent && transaction.installmentTotal && transaction.installmentTotal > 1) && <span style={{ fontSize: 10, color: transaction.type === 'REFUND' ? '#34d399' : '#9a9a9a' }}>{transactionTypeLabels[locale][transaction.type]}</span>}
             </div>
             {openTransactionId !== transaction.id && (
               <div className="cc-transaction-summary" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, minWidth: 0, fontSize: 11, color: '#9a9a9a' }}>
-                <span aria-hidden style={{ flexShrink: 0, width: 7, height: 7, borderRadius: '50%', background: transaction.category ? categoryColor(transaction.category) : '#3f3f3f' }} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {[transaction.category ? categoryLabel(transaction.category) : t('noCategory'), getTransactionDay(transaction.date) ? `${t('dayPlaceholder')} ${getTransactionDay(transaction.date)}` : null, getOwnerLabel(effective(transaction).owner)].filter(Boolean).join(' · ')}
                 </span>
@@ -477,7 +568,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
             )}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flex: '0 0 auto' }}>
-            <strong className={transaction.type === 'REFUND' ? 'cc-amount-refund' : 'cc-amount'} style={{ fontSize: 14, color: transaction.type === 'REFUND' ? '#10b981' : '#d4d4d4', whiteSpace: 'nowrap' }}>{hideValues ? '••••' : formatMoney(centsToAmount(transaction.amountCents))}</strong>
+            <strong className={transaction.type === 'REFUND' ? 'cc-amount-refund' : 'cc-amount'} style={{ fontSize: 14, color: transaction.type === 'REFUND' ? '#10b981' : '#ececec', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{hideValues ? '••••' : `${transaction.type === 'REFUND' ? '−' : ''}${formatMoney(centsToAmount(transaction.amountCents))}`}</strong>
             {openTransactionId === transaction.id && <button
               type="button"
               title={t('removeTransaction')}
@@ -519,45 +610,6 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
 
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <header className="transactions-heading">
-        <div>
-          <span className="transactions-eyebrow">{selectedMonthName} {selectedMonthYear}</span>
-          <h1>{t('card')}</h1>
-        </div>
-        <span className="transactions-count">{allTransactions.length + charges.pendingBills.length}</span>
-      </header>
-      {/* Com os blocos por cartão, as somas do mês já aparecem em cima: repetir aqui é ruído. */}
-      {!grouped && (
-      <div
-        ref={summaryRef}
-        className="theme-invoice-summary"
-        onPointerDown={(event) => {
-          if (!summaryRef.current) return;
-          dragRef.current = { active: true, startX: event.clientX, scrollLeft: summaryRef.current.scrollLeft };
-          summaryRef.current.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={(event) => {
-          if (!dragRef.current.active || !summaryRef.current) return;
-          summaryRef.current.scrollLeft = dragRef.current.scrollLeft - (event.clientX - dragRef.current.startX);
-        }}
-        onPointerUp={(event) => {
-          dragRef.current.active = false;
-          summaryRef.current?.releasePointerCapture(event.pointerId);
-        }}
-        onPointerCancel={() => { dragRef.current.active = false; }}
-        style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2, cursor: 'grab', touchAction: 'pan-x', userSelect: 'none' }}
-      >
-        {[
-          [t('mySpending'), charges.personalCents],
-          [t('thirdParty'), charges.thirdPartyCents],
-        ].map(([label, cents], index) => (
-          <div key={String(label)} className="cc-summary-tile" style={{ minWidth: index === 0 ? 152 : 126, flex: `0 0 ${index === 0 ? 152 : 126}px`, background: '#131313', border: index === 0 ? '1px solid #23324a' : '1px solid #1e1e1e', borderRadius: 10, padding: '12px 14px' }}>
-            <div style={{ fontSize: 10, color: index === 0 ? '#93c5fd' : '#8f8f8f', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</div>
-            <div className="privacy-mask" style={{ marginTop: 5, fontSize: index === 0 ? 18 : 16, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : '#e8e8e8' }}>{hideValues ? '••••' : formatMoney(centsToAmount(Number(cents)))}</div>
-          </div>
-        ))}
-      </div>
-      )}
       <label className="transactions-search">
         <span aria-hidden="true">⌕</span>
         <span className="sr-only">{locale === 'en' ? 'Search card purchases' : 'Buscar compras do cartão'}</span>
@@ -568,13 +620,13 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
           placeholder={locale === 'en' ? 'Search card purchases' : 'Buscar compras do cartão'}
         />
       </label>
-      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2, touchAction: 'pan-x' }}>
+      <div className="transactions-filters cc-owner-chips" role="group" aria-label={locale === 'en' ? 'Whose purchases' : 'De quem são as compras'}>
         {chips.map((chip) => {
           const active = filter === chip.value;
           return (
-            <button key={chip.value} type="button" aria-pressed={active} onClick={() => setFilter(chip.value)} className={active ? 'cc-filter-btn is-active' : 'cc-filter-btn'} style={{ flexShrink: 0, whiteSpace: 'nowrap', background: active ? '#1e2a3e' : '#151515', border: `1px solid ${active ? '#3b82f6' : '#242424'}`, borderRadius: 5, color: active ? '#93c5fd' : '#9a9a9a', cursor: 'pointer', padding: '6px 9px', fontSize: 11 }}>
+            <button key={chip.value} type="button" aria-pressed={active} onClick={() => setFilter(chip.value)} className={active ? 'is-selected' : undefined}>
               {chip.label}
-              <span style={{ marginLeft: 5, fontSize: 10, opacity: 0.82, fontVariantNumeric: 'tabular-nums' }}>{hideValues ? '••••' : formatMoney(centsToAmount(chip.cents))}</span>
+              <span className="cc-chip-value privacy-mask">{hideValues ? '••••' : formatMoney(centsToAmount(chip.cents))}</span>
             </button>
           );
         })}
@@ -584,8 +636,8 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
       )}
       {!grouped && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: -6 }}>
-          <h3 style={{ margin: 0, fontSize: 11, fontWeight: 600, color: '#8f8f8f', textTransform: 'uppercase', letterSpacing: '0.08em' }}>{t('invoiceItems')}</h3>
-          <span className="theme-card-count" style={{ fontSize: 10, color: '#8b8b8b', background: '#151515', border: '1px solid #1e1e1e', borderRadius: 4, padding: '1px 7px', fontWeight: 600 }}>{transactions.length + visibleCreditCardBills.length}</span>
+          <h3 className="cc-list-title">{t('invoiceItems')}</h3>
+          <span className="transactions-count cc-list-count">{transactions.length + visibleCreditCardBills.length}</span>
         </div>
       )}
       {/* Cada bloco é a fatura daquele plástico: abre e fecha como no app do banco. */}
@@ -634,7 +686,7 @@ export const CreditCardView: React.FC<Props> = ({
   invoiceCalendarEventId, invoiceCalendarEventIds, onInvoiceCalendarReminder, invoiceCalendarReminderLoading, paymentCards,
   selectedMonthId, onAddReimbursement, onRemoveReimbursement, onReclassifyRecurring, onRepeatCharge,
 }) => {
-  const { formatMoney, formatMonthShort, parseAmount, t } = usePreferences();
+  const { formatMoney, formatMonthShort, parseAmount, t, locale } = usePreferences();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<CategoryId>('compras');
@@ -798,9 +850,6 @@ export const CreditCardView: React.FC<Props> = ({
   // Cada barra já traz o total daquele cartão, então a soma repetida é ruído: "todas as faturas"
   // só serve para somar mais de uma. "Minha parte a pagar" já aparece no seletor do topo da aba,
   // então o bloco repetido saiu.
-  const summaryTiles = [
-    ...(invoiceBars.length > 1 ? [{ label: t('totalAllInvoices'), cents: charges.totalCents, hint: t('totalAllInvoicesHint') }] : []),
-  ];
 
   const handleAdd = () => {
     const trimmed = name.trim();
@@ -834,86 +883,56 @@ export const CreditCardView: React.FC<Props> = ({
     { key: 'debito_pix', label: t('debitPix'), cents: debitPixCents, count: debitPixBills.length },
   ];
   const actionTabs: Array<{ key: CardSection; label: string }> = [
-    { key: 'lancar', label: `+ ${t('addEntry')}` },
-    { key: 'importar', label: `+ ${t('importInvoice')}` },
+    { key: 'lancar', label: locale === 'en' ? '+ Manual entry' : '+ Compra manual' },
+    { key: 'importar', label: locale === 'en' ? 'Import statement or Pix' : 'Importar fatura ou Pix' },
   ];
 
   return (
     <div className="theme-card-view cc-layout" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {/* No computador: lista à esquerda, resumo (valores, ações, fatura, dívida) fixo à direita.
           No celular os três blocos somem (display: contents) e a ordem continua a mesma. */}
+      <header className="transactions-heading cc-page-heading">
+        <div>
+          <span className="transactions-eyebrow">{selectedMonthName} {selectedMonthYear}</span>
+          <h1>{t('card')}</h1>
+        </div>
+      </header>
       <div className="cc-side cc-side-top">
-      {/* Em cima, quanto sai por forma de pagamento. Embaixo, o que fazer: digitar uma compra ou importar a fatura. */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {moneyTabs.map((tabItem) => {
-            const active = section === tabItem.key;
-            return (
-              <button key={tabItem.key} type="button" aria-pressed={active} onClick={() => selectSection(tabItem.key)} className={active ? 'cc-filter-btn is-active' : 'cc-filter-btn'} style={{ flex: '1 1 0', minWidth: 0, textAlign: 'left', background: active ? '#1e2a3e' : '#131313', border: `1px solid ${active ? '#3b82f6' : '#1e1e1e'}`, borderRadius: 10, padding: '12px 14px', cursor: 'pointer' }}>
-                <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: active ? '#93c5fd' : '#8f8f8f' }}>{tabItem.label}</div>
-                <div className="privacy-mask" style={{ marginTop: 4, fontSize: 17, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : '#e8e8e8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hideValues ? masked : formatMoney(centsToAmount(tabItem.cents))}</div>
-                <div style={{ fontSize: 10, color: '#8b8b8b', marginTop: 2 }}>{tabItem.count} lançamento(s)</div>
-              </button>
-            );
-          })}
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {actionTabs.map((tabItem) => {
-            const active = section === tabItem.key;
-            return (
-              <button key={tabItem.key} type="button" aria-pressed={active} onClick={() => selectSection(tabItem.key)} className={active ? 'cc-filter-btn is-active' : 'cc-filter-btn'} style={{ flex: '1 1 0', minWidth: 0, background: active ? '#1e2a3e' : '#131313', border: `1px solid ${active ? '#3b82f6' : '#1e1e1e'}`, borderRadius: 10, padding: '12px 14px', cursor: 'pointer', color: active ? '#93c5fd' : '#c0c0c0', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {tabItem.label}
-              </button>
-            );
-          })}
-        </div>
+
+      {/* Um cartão só com o que importa da fatura: total, quanto é meu x de terceiros, vencimento e pagar. */}
+      <CardInvoiceHero
+        monthName={selectedMonthName}
+        totalCents={charges.totalCents}
+        personalCents={charges.personalCents}
+        thirdPartyCents={Math.max(0, charges.totalCents - charges.personalCents)}
+        debtCents={Math.round(totalDebt * 100)}
+        singleBar={groupedBars ? undefined : invoiceBars[0]}
+        cardCount={groupedBars ? invoiceBars.length : 0}
+        hideValues={Boolean(hideValues)}
+      />
+
+      {/* Cartão x Débito/Pix como as pílulas do Extrato; lançar e importar ficam como ações discretas. */}
+      <div className="cc-segment" role="tablist" aria-label={locale === 'en' ? 'Payment method' : 'Forma de pagamento'}>
+        {moneyTabs.map((tabItem) => {
+          const active = section === tabItem.key;
+          return (
+            <button key={tabItem.key} type="button" role="tab" aria-selected={active} onClick={() => selectSection(tabItem.key)} className={active ? 'is-selected' : undefined}>
+              <span>{tabItem.key === 'fatura' ? (locale === 'en' ? 'Card' : 'Cartão') : t('debitPix')}</span>
+              <small className="privacy-mask">{hideValues ? masked : formatMoney(centsToAmount(tabItem.cents))}</small>
+            </button>
+          );
+        })}
       </div>
-
-      {section === 'fatura' && (
-        <>
-      {/* Uma barra por cartão: pagar aquele cartão, ver o vencimento dele e criar o lembrete dele.
-          Agrupado, cada barra desce para a lista de itens e vira o bloco retrátil do cartão. */}
-      {!groupedBars && invoiceBars.map((bar) => (
-        <InvoiceDueBar
-          key={bar.key}
-          label={bar.label}
-          cents={bar.cents}
-          dueDay={bar.dueDay}
-          isPaid={bar.isPaid}
-          hasItems={bar.hasItems}
-          calendarAdded={bar.calendarAdded}
-          calendarLoading={bar.calendarLoading}
-          hideValues={hideValues}
-          onTogglePaid={bar.onTogglePaid}
-          onSaveDueDay={bar.onSaveDueDay}
-          onCalendarReminder={bar.onCalendarReminder}
-        />
-      ))}
-
-      {summaryTiles.length > 0 && (
-        <div style={{ display: 'flex', gap: 8 }}>
-          {summaryTiles.map((tile) => (
-            <div key={tile.label} className="cc-summary-tile" style={{ flex: '1 1 0', minWidth: 0, background: '#131313', border: '1px solid #1e1e1e', borderRadius: 10, padding: '11px 14px' }}>
-              <div style={{ fontSize: 10, color: '#8f8f8f', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{tile.label}</div>
-              <div className="privacy-mask" style={{ marginTop: 5, fontSize: 16, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : '#e8e8e8', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{hideValues ? masked : formatMoney(centsToAmount(tile.cents))}</div>
-              <div style={{ fontSize: 10, color: '#7a7a7a', marginTop: 4 }}>{tile.hint}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* O que fica em aberto em todos os meses, numa linha só. */}
-      {totalDebt > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, background: '#131313', border: '1px solid #1e1e1e', borderRadius: 10, padding: '11px 14px' }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 10, color: '#8f8f8f', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>{t('totalDebt')}</div>
-            <div className="theme-muted-text" style={{ fontSize: 10, marginTop: 3 }}>{t('openInstallments')}</div>
-          </div>
-          <strong className="privacy-mask" style={{ fontSize: 16, fontWeight: 700, color: hideValues ? 'var(--privacy-mask)' : '#e8e8e8', whiteSpace: 'nowrap' }}>{hideValues ? masked : formatMoney(totalDebt)}</strong>
-        </div>
-      )}
-        </>
-      )}
+      <div className="cc-actions">
+        {actionTabs.map((tabItem) => {
+          const active = section === tabItem.key;
+          return (
+            <button key={tabItem.key} type="button" aria-pressed={active} onClick={() => selectSection(active ? 'fatura' : tabItem.key)} className={active ? 'is-selected' : undefined}>
+              {active ? `× ${tabItem.key === 'lancar' ? (locale === 'en' ? 'Close entry' : 'Fechar lançamento') : (locale === 'en' ? 'Close import' : 'Fechar importação')}` : tabItem.label}
+            </button>
+          );
+        })}
+      </div>
 
       </div>
 

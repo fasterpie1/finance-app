@@ -1,0 +1,94 @@
+/* ─── Aba Cartão (reformulada): mesma linguagem do Início e do Extrato ─────────────────── */
+.cc-page-heading { margin-bottom: -4px; }
+
+.cc-hero {
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 20px; border: 1px solid #1e1e1e; border-radius: 24px;
+  background: linear-gradient(180deg, #131313 0%, #0f0f0f 100%);
+}
+.cc-hero.is-paid { border-color: rgba(52, 211, 153, 0.35); }
+.cc-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cc-hero-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #a8a8a8; }
+.cc-hero-status { padding: 4px 10px; border-radius: 999px; border: 1px solid #3a3a3a; font-size: 11px; font-weight: 650; color: #d4d4d4; }
+.cc-hero-status.is-paid { border-color: rgba(52, 211, 153, 0.5); color: #34d399; }
+.cc-hero-total { font-size: clamp(34px, 9vw, 44px); font-weight: 750; letter-spacing: -0.045em; line-height: 1.05; color: #f2f2f2; font-variant-numeric: tabular-nums; }
+.cc-hero-due { margin-top: -6px; }
+.cc-hero-due-button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: #9a9a9a; font: inherit; font-size: 13px; cursor: pointer; }
+.cc-hero-due-button:hover { color: #d4d4d4; }
+.cc-hero-due-edit { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #9a9a9a; }
+.cc-hero-due-edit input { width: 44px; padding: 6px 8px; border: 1px solid #2a2a2a; border-radius: 10px; background: #0b0b0b; color: #ededed; font: inherit; text-align: center; }
+.cc-hero-due-edit button { padding: 6px 12px; border: 0; border-radius: 999px; background: #ededed; color: #111; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+
+.cc-hero-split { display: flex; flex-direction: column; gap: 10px; }
+.cc-hero-bar { display: flex; gap: 3px; height: 8px; border-radius: 999px; overflow: hidden; background: #1b1b1b; }
+.cc-hero-bar span { display: block; height: 100%; border-radius: 999px; transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+.cc-hero-bar .is-mine { background: #34d399; }
+.cc-hero-bar .is-others { background: #a78bfa; }
+.cc-hero-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.cc-hero-legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #a8a8a8; }
+.cc-hero-legend b { margin-left: 2px; color: #ededed; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cc-hero-legend i { width: 8px; height: 8px; border-radius: 50%; }
+.cc-hero-legend i.is-mine { background: #34d399; }
+.cc-hero-legend i.is-others { background: #a78bfa; }
+
+.cc-hero-actions { display: flex; gap: 8px; margin-top: 2px; }
+.cc-hero-pay { flex: 1; min-height: 44px; border: 0; border-radius: 999px; background: #ededed; color: #111; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; transition: transform 160ms ease, background 200ms ease; }
+.cc-hero-pay:active { transform: scale(0.97); }
+.cc-hero-pay.is-paid { background: transparent; border: 1px solid rgba(52, 211, 153, 0.45); color: #34d399; }
+.cc-hero-icon { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #2a2a2a; border-radius: 50%; background: transparent; color: #c8c8c8; cursor: pointer; }
+.cc-hero-icon.is-on { border-color: rgba(52, 211, 153, 0.45); color: #34d399; }
+.cc-hero-debt { display: flex; justify-content: space-between; gap: 12px; margin: 2px 0 0; padding-top: 12px; border-top: 1px solid #1e1e1e; font-size: 12px; color: #8f8f8f; }
+.cc-hero-debt b { color: #d4d4d4; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Cartão | Débito/Pix */
+.cc-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid #1e1e1e; border-radius: 999px; background: #111; }
+.cc-segment button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 48px; justify-content: center; border: 0; border-radius: 999px; background: transparent; color: #a8a8a8; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; transition: background 220ms ease, color 220ms ease; }
+.cc-segment button small { font-size: 11px; font-weight: 500; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.cc-segment button.is-selected { background: #ededed; color: #111; }
+
+.cc-actions { display: flex; gap: 8px; }
+.cc-actions button { flex: 1; min-height: 40px; padding: 0 12px; border: 1px dashed #2f2f2f; border-radius: 999px; background: transparent; color: #c8c8c8; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-actions button.is-selected { border-style: solid; border-color: #ededed; color: #ededed; }
+
+/* Filtros de dono iguais aos do Extrato, numa linha que rola de lado. */
+.cc-owner-chips { flex-wrap: nowrap !important; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.cc-owner-chips::-webkit-scrollbar { display: none; }
+.cc-owner-chips button { white-space: nowrap; }
+.cc-chip-value { margin-left: 6px; font-size: 11px; opacity: 0.72; font-variant-numeric: tabular-nums; }
+
+.cc-list-title { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #a8a8a8; }
+.cc-list-count { width: 28px; height: 28px; font-size: 12px; }
+
+/* Lista única, sem uma caixa por compra. */
+.cc-tx-list { display: flex; flex-direction: column; padding: 2px 16px; border: 1px solid #1e1e1e; border-radius: 22px; background: #111; }
+.cc-tx-list > .cc-transaction-row { padding: 13px 0; border-bottom: 1px solid #1c1c1c; }
+.cc-tx-list > .cc-transaction-row:last-child { border-bottom: 0; }
+.cc-tx-list > .cc-transaction-row.is-open { align-items: flex-start !important; }
+.cc-tx-mark { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; background: color-mix(in srgb, currentColor 15%, #161616); font-size: 15px; font-weight: 700; }
+.cc-tx-list > :not(.cc-transaction-row) { margin: 8px 0; }
+
+/* Claro (com .theme-card-view para vencer as regras gerais antigas do tema claro) */
+body[data-theme='light'] .theme-card-view .cc-hero { background: #fff; border-color: #e5e7eb; }
+body[data-theme='light'] .theme-card-view .cc-hero-total { color: #0f172a !important; }
+body[data-theme='light'] .theme-card-view .cc-hero-eyebrow, body[data-theme='light'] .theme-card-view .cc-list-title { color: #6b7280; }
+body[data-theme='light'] .theme-card-view .cc-hero-status { border-color: #d1d5db; color: #374151; }
+body[data-theme='light'] .theme-card-view .cc-hero-status.is-paid { border-color: #6ee7b7; color: #059669; }
+body[data-theme='light'] .theme-card-view .cc-hero-bar { background: #eef0f3; }
+body[data-theme='light'] .theme-card-view .cc-hero-legend b, body[data-theme='light'] .theme-card-view .cc-hero-debt b { color: #111827 !important; }
+body[data-theme='light'] .theme-card-view .cc-hero-pay { background: #111827 !important; color: #fff !important; border-color: #111827 !important; }
+body[data-theme='light'] .theme-card-view .cc-hero-pay.is-paid { background: transparent !important; color: #059669 !important; border-color: #6ee7b7 !important; }
+body[data-theme='light'] .theme-card-view .cc-hero-icon { border-color: #d1d5db !important; color: #374151 !important; }
+body[data-theme='light'] .theme-card-view .cc-hero-debt { border-top-color: #eef0f3; }
+body[data-theme='light'] .theme-card-view .cc-segment, body[data-theme='light'] .theme-card-view .cc-tx-list { background: #fff; border-color: #e5e7eb; }
+body[data-theme='light'] .theme-card-view .cc-segment button { color: #4b5563 !important; background: transparent !important; }
+body[data-theme='light'] .theme-card-view .cc-segment button.is-selected,
+body[data-theme='light'] .theme-card-view .cc-segment button.is-selected small { background: #111827 !important; color: #fff !important; }
+body[data-theme='light'] .theme-card-view .cc-segment button.is-selected small { background: transparent !important; }
+body[data-theme='light'] .theme-card-view .cc-actions button { border-color: #cfd3da !important; color: #374151 !important; }
+body[data-theme='light'] .theme-card-view .cc-tx-list > .cc-transaction-row { border-bottom-color: #f0f1f4; }
+body[data-theme='light'] .theme-card-view .cc-tx-mark { background: color-mix(in srgb, currentColor 14%, #fff); }
+body[data-theme='light'] .recurring-notice { background: #fff !important; border-color: #e5e7eb !important; }
+body[data-theme='light'] .recurring-notice button { border-color: #d1d5db !important; color: #111827 !important; }
+
+/* Aberta para editar: o select de dono já diz quem é; o rótulo repetido some. */
+.cc-transaction-row.is-open .cc-owner-badge { display: none; }

@@ -38,19 +38,19 @@ export const RecurringChargesNotice: React.FC<Props> = ({ months, selectedMonthI
       className="theme-chart-toggle"
       aria-label={`${t('recurringDismiss')}: ${name}`}
       onClick={() => dismiss(key)}
-      style={{ minHeight: 32, width: 32, border: '1px solid #1e1e1e', background: 'transparent', borderRadius: 5, color: '#8b8b8b', cursor: 'pointer', fontSize: 13, lineHeight: 1, flexShrink: 0 }}
+      style={{ minHeight: 32, width: 32, border: '1px solid #262626', background: 'transparent', borderRadius: '50%', color: '#8b8b8b', cursor: 'pointer', fontSize: 13, lineHeight: 1, flexShrink: 0 }}
     >
       ×
     </button>
   );
 
   const rowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 8 };
-  const nameStyle: React.CSSProperties = { fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+  const nameStyle: React.CSSProperties = { fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
   const metaStyle: React.CSSProperties = { fontSize: 10, marginTop: 1 };
-  const actionStyle: React.CSSProperties = { minHeight: 32, border: '1px solid #1e2a3e', background: '#111520', borderRadius: 5, color: '#60a5fa', cursor: 'pointer', fontSize: 11, fontWeight: 600, padding: '6px 10px', flexShrink: 0 };
+  const actionStyle: React.CSSProperties = { minHeight: 32, border: '1px solid #2f2f2f', background: 'transparent', borderRadius: 999, color: '#ededed', cursor: 'pointer', fontSize: 12, fontWeight: 600, padding: '6px 14px', flexShrink: 0 };
 
   return (
-    <div className="theme-inset-panel" style={{ background: '#0e0e0e', borderRadius: 8, padding: '10px 12px', marginBottom: 10 }}>
+    <div className="theme-inset-panel recurring-notice" style={{ background: '#111', border: '1px solid #1e1e1e', borderRadius: 20, padding: '14px 16px', marginBottom: 10 }}>
       {visibleSubscriptions.length > 0 && (
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>

@@ -61,15 +61,16 @@
   /* Cartão: lista à esquerda, resumo fixo à direita. */
   .cc-layout {
     display: grid !important;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    grid-template-rows: auto auto 1fr;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-rows: auto auto auto 1fr;
     column-gap: 24px; row-gap: 16px !important;
     align-items: start;
   }
-  .cc-main { display: flex; flex-direction: column; gap: 18px; grid-column: 1; grid-row: 1 / span 3; min-width: 0; }
+  .cc-layout > .cc-page-heading { grid-column: 1 / -1; grid-row: 1; }
+  .cc-main { display: flex; flex-direction: column; gap: 18px; grid-column: 1; grid-row: 2 / span 3; min-width: 0; }
   .cc-side { display: flex; flex-direction: column; gap: 12px; grid-column: 2; min-width: 0; }
-  .cc-side-top { grid-row: 1; position: sticky; top: 84px; }
-  .cc-side-bottom { grid-row: 2; }
+  .cc-side-top { grid-row: 2; position: sticky; top: 84px; }
+  .cc-side-bottom { grid-row: 3; }
   .cc-side .cc-summary-tile { padding: 12px 14px !important; }
 
   /* Extrato: busca e filtros numa coluna fixa à esquerda, dias e compras à direita. */
