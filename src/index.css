@@ -3303,3 +3303,7 @@ body[data-theme='light'] .app-section {
   .transactions-view button,
   .app-header button { transition: none !important; }
 }
+
+/* Link discreto para trocar "Fatura ou Pix" por descrever a compra à IA. */
+.quick-entry-switch { display: block; margin: 14px auto 0; padding: 6px 8px; border: 0; background: none; color: #8fb4ff; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+body[data-theme='light'] .quick-entry-switch { color: #1d4ed8; }

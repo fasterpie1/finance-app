@@ -325,6 +325,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const fabTriggerRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const [quickEntryMode, setQuickEntryMode] = useState<QuickEntryMode>('home');
+  // Pedido para o Cartão abrir numa seção (ex.: "Compra manual" no + abre o formulário de lançar).
+  const [cardSectionRequest, setCardSectionRequest] = useState<{ section: 'lancar' | 'fatura'; nonce: number } | null>(null);
   const [quickEntrySuccess, setQuickEntrySuccess] = useState<string | null>(null);
   const [quickEntryBatch, setQuickEntryBatch] = useState<{ id: number; count: number; totalCents: number; source: 'invoice' | 'expense' } | null>(null);
   const [invoiceWaveFullScreenId, setInvoiceWaveFullScreenId] = useState<number | null>(null);
@@ -514,6 +516,12 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   // Layout order
   const [layoutOrder, setLayoutOrder] = useState<SectionId[]>(loadLayoutOrder);
   const [editMode, setEditMode] = useState(false);
+  const openManualPurchase = useCallback(() => {
+    setQuickEntryOpen(false);
+    setEditMode(false);
+    setTab('cartao');
+    setCardSectionRequest({ section: 'lancar', nonce: Date.now() });
+  }, []);
 
   // ─── DRAG TO REORDER STATE ───
   const [dragId, setDragId] = useState<SectionId | null>(null);
@@ -1235,11 +1243,14 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         {/* Só no computador (desktop.css): marca e atalhos no topo do menu lateral, no lugar do botão flutuante. */}
         <div className="app-nav-desktop-head">
           <span className="app-nav-desktop-logo">finança <small>PESSOAL</small></span>
-          <button type="button" className="app-nav-desktop-action is-primary" onClick={() => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }}>
-            + {locale === 'en' ? 'New purchase' : 'Nova compra'}
+          <button type="button" className="app-nav-desktop-action is-primary" onClick={openManualPurchase}>
+            + {locale === 'en' ? 'Manual entry' : 'Compra manual'}
           </button>
           <button type="button" className="app-nav-desktop-action" onClick={() => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); }}>
-            {locale === 'en' ? 'Import statement' : 'Importar fatura'}
+            {locale === 'en' ? 'Statement or Pix' : 'Fatura ou Pix (print/arquivo)'}
+          </button>
+          <button type="button" className="app-nav-desktop-action" onClick={() => { setTab('chat'); setEditMode(false); }}>
+            ✦ {locale === 'en' ? 'Ask AI' : 'Pedir à IA'}
           </button>
         </div>
         <button type="button" onClick={() => { setTab('dashboard'); setEditMode(false); setSpendingViewOpen(false); }} className={tab === 'dashboard' ? 'is-active' : undefined} style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 8px', flex: 1, minWidth: 0, transition: 'all 0.15s', color: tab === 'dashboard' ? '#e0e0e0' : '#555' }}>
@@ -1257,20 +1268,23 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
           closeLabel={locale === 'en' ? 'Close menu' : 'Fechar menu'}
           actions={[
             {
-              id: 'purchase',
-              label: locale === 'en' ? 'Purchase' : 'Compra',
-              icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h15l-1.5 9h-12z" /><path d="M6 6 5 3H2" /><circle cx="9" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></svg>,
-              onSelect: () => { setQuickEntryMode('home'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); },
+              // 1) Digitar a compra à mão: abre o formulário do Cartão (crédito, débito/Pix, parcelas, quem paga).
+              id: 'manual',
+              label: locale === 'en' ? 'Manual entry' : 'Compra manual',
+              icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>,
+              onSelect: openManualPurchase,
             },
             {
+              // 2) Print ou arquivo: fatura do cartão ou extrato do banco (Pix e débito).
               id: 'invoice',
-              label: locale === 'en' ? 'Statement' : 'Fatura',
+              label: locale === 'en' ? 'Statement or Pix' : 'Fatura ou Pix',
               icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z" /><path d="M10 8h4M10 12h4" /></svg>,
               onSelect: () => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); },
             },
             {
+              // 3) Pedir à IA: lançar falando ("gastei 40 no mercado"), apagar, cadastrar conta, analisar.
               id: 'assistant',
-              label: locale === 'en' ? 'AI' : 'IA',
+              label: locale === 'en' ? 'Ask AI' : 'Pedir à IA',
               icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg>,
               onSelect: () => { setTab('chat'); setEditMode(false); },
             },
@@ -1695,6 +1709,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         {tab === 'cartao' && (
           <CreditCardView
             key={db.selectedMonthId}
+            sectionRequest={cardSectionRequest}
             userId={userId}
             selectedMonthId={db.selectedMonthId}
             onAddReimbursement={db.recordReimbursement} onRemoveReimbursement={db.undoReimbursement}

@@ -29,6 +29,8 @@ import { getMonthlyReimbursementBalances, getReimbursementBalancesAcrossMonths }
 import { SharedSplitEditor } from './SharedSplitEditor';
 
 interface Props {
+  /** Pedido de fora para abrir uma seção (ex.: formulário de compra manual pelo botão +). */
+  sectionRequest?: { section: 'lancar' | 'fatura'; nonce: number } | null;
   userId: string | null;
   selectedMonthName: string;
   selectedMonthYear: number;
@@ -627,7 +629,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
 }
 
 export const CreditCardView: React.FC<Props> = ({
-  userId, selectedMonthName, selectedMonthYear, creditCardInvoices, debitPixBills, linkedFixedBills, monthBills, allMonths,
+  sectionRequest, userId, selectedMonthName, selectedMonthYear, creditCardInvoices, debitPixBills, linkedFixedBills, monthBills, allMonths,
   onTogglePaid, onSaveBill, onDeleteBill, onAddPurchase, onAddPurchasesBatch, onImportInvoice, onUpdateInvoice, onClassifyTransactions, getAffectedMonths, onPayCreditCard, onUnpayCreditCard, creditCardDueDay, onUpdateCreditCardDueDay, hideValues,
   invoiceCalendarEventId, invoiceCalendarEventIds, onInvoiceCalendarReminder, invoiceCalendarReminderLoading, paymentCards,
   selectedMonthId, onAddReimbursement, onRemoveReimbursement, onReclassifyRecurring, onRepeatCharge,
@@ -665,6 +667,18 @@ export const CreditCardView: React.FC<Props> = ({
   useEffect(() => {
     if (lastLaunched) lastLaunchedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [lastLaunched]);
+
+  // "Compra manual" no botão +: abre direto o formulário (ajuste durante o render, sem efeito em cascata)…
+  const [handledSectionRequest, setHandledSectionRequest] = useState<number | null>(null);
+  if (sectionRequest && sectionRequest.nonce !== handledSectionRequest) {
+    setHandledSectionRequest(sectionRequest.nonce);
+    setSection(sectionRequest.section);
+  }
+  // …e leva a tela até ele.
+  useEffect(() => {
+    if (!sectionRequest) return;
+    window.requestAnimationFrame(() => document.getElementById('card-manual-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [sectionRequest]);
 
   const cur = parseInt(curInstallment) || 1;
   const total = parseInt(totalInstallment) || 1;
@@ -903,7 +917,7 @@ export const CreditCardView: React.FC<Props> = ({
 
       </div>
 
-      <div className="cc-main">
+      <div className="cc-main" id="card-manual-form">
       {section === 'lancar' && (
         <>
       {/* Form */}
