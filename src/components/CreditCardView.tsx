@@ -216,9 +216,9 @@ function InvoiceDueBar({ label, cents, dueDay, isPaid, hasItems, calendarAdded, 
             cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
           }}
         >
-          <span style={{
+          <span className={`cc-pay-ring${isPaid ? ' is-paid' : ''}`} style={{
             width: 20, height: 20, borderRadius: '50%',
-            border: `2px solid ${isPaid ? '#10b981' : '#3b82f6'}`,
+            border: `2px solid ${isPaid ? '#10b981' : '#6b7280'}`,
             background: isPaid ? '#10b981' : 'transparent',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             transition: 'all 0.15s',
@@ -280,7 +280,7 @@ function InvoiceDueBar({ label, cents, dueDay, isPaid, hasItems, calendarAdded, 
   // Sem corpo para mostrar, a barra continua sendo só a barra de sempre.
   if (!onToggleExpand) return header;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, background: '#0c0c0c', border: '1px solid #1c1c1c', borderRadius: 10 }}>
+    <div className="cc-card-group" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {header}
       {expanded && children}
     </div>

@@ -92,3 +92,14 @@ body[data-theme='light'] .recurring-notice button { border-color: #d1d5db !impor
 
 /* Aberta para editar: o select de dono já diz quem é; o rótulo repetido some. */
 .cc-transaction-row.is-open .cc-owner-badge { display: none; }
+
+/* Um bloco por cartão (quando há cartões cadastrados): mesmo cartão arredondado do resto da tela. */
+.cc-card-group { padding: 6px 6px 8px; border: 1px solid #1e1e1e; border-radius: 22px; background: #111; }
+.cc-card-group > .theme-card-due-setting { padding: 10px 10px; background: transparent; border: 0; border-radius: 16px; }
+.cc-card-group > .theme-card-due-setting strong { font-size: 14px; color: #ececec; }
+.cc-card-group .cc-tx-list { padding: 0 10px; border: 0; border-top: 1px solid #1c1c1c; border-radius: 0; background: transparent; }
+.cc-card-group .cc-due-day-link { color: #9a9a9a; }
+body[data-theme='light'] .theme-card-view .cc-card-group { background: #fff; border-color: #e5e7eb; }
+body[data-theme='light'] .theme-card-view .cc-card-group > .theme-card-due-setting { background: transparent !important; }
+body[data-theme='light'] .theme-card-view .cc-card-group > .theme-card-due-setting strong { color: #111827 !important; }
+body[data-theme='light'] .theme-card-view .cc-card-group .cc-tx-list { border-top-color: #f0f1f4; }
