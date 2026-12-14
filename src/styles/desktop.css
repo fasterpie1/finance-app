@@ -120,7 +120,7 @@
 /* Computador com tela estreita (até 1279 px): as duas colunas espremiam a lista; volta a ser uma
    coluna só, como no celular, mas com a largura toda. */
 @media (min-width: 1024px) and (max-width: 1279px) {
-  .cc-layout { display: flex !important; flex-direction: column; }
+  .cc-layout { display: flex !important; flex-direction: column; align-items: stretch !important; }
   .cc-layout > .cc-main, .cc-layout > .cc-side { display: contents; }
   .transactions-view { grid-template-columns: 220px minmax(0, 1fr); column-gap: 24px; }
 }
