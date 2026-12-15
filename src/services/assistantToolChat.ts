@@ -86,7 +86,9 @@ export function buildDirectAnswer(results: ToolResult[], route: { analysis: bool
       const items = (foodData.itens_comida_em_lazer as Array<{ data: string; mes: string; onde: string; tipo: string; sua_parte: string }>) ?? [];
       const count = Number(foodData.itens_comida_em_lazer_total ?? items.length);
       const partial = months.length === 1 && foodData.em_andamento === true;
-      blocks.push({ tipo: 'texto', texto: inLazer + v.bebidas > 0
+      blocks.push({ tipo: 'texto', texto: inLazer === 0 && v.bebidas > 0
+        ? `${period}${partial ? ', até agora' : ''}, não há comida lançada em Lazer: o que tem lá de comer e beber é bar e bebida, **${brl(v.bebidas)}** da sua parte. Em Alimentação foram ${brl(v.alimentacao)}.`
+        : inLazer + v.bebidas > 0
         ? `${period}${partial ? ', até agora' : ''}, a comida que você lançou em Lazer soma **${brl(inLazer)}** da sua parte${v.mercado > 0 ? ` (${brl(v.comida_fora)} de comida fora e ${brl(v.mercado)} de mercado)` : ''}.${v.bebidas > 0 ? ` Bares e bebidas, também em Lazer, somam mais ${brl(v.bebidas)}.` : ''} Com a categoria Alimentação (${brl(v.alimentacao)}), sua comida dá ${brl(v.comida_total)}.`
         : `${period}, não achei comida nem bar entre os gastos de Lazer da sua parte. Em Alimentação foram ${brl(v.alimentacao)}.` });
       if (items.length) blocks.push({ tipo: 'tabela', colunas: months.length > 1 ? ['Mês', 'Data', 'Onde', 'Tipo', 'Sua parte'] : ['Data', 'Onde', 'Tipo', 'Sua parte'], linhas: items.map((item) => [...(months.length > 1 ? [item.mes.split(' ')[0].toLowerCase()] : []), item.data, item.onde, item.tipo, item.sua_parte]) });
