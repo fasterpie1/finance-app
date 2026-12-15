@@ -228,7 +228,7 @@ export async function answerWithTools(
       const local = routeQuestion(question, universe, options.lastRoute);
       // Sinais inequívocos do texto (comida dentro de Lazer, parte do mês, economia, loja citada)
       // valem mais que um palpite da IA que os ignorou.
-      const strongLocal = local && ((local.intent === 'comida' && local.foco === 'lazer') || local.intent === 'parte_mes' || local.intent === 'economia' || local.intent === 'loja');
+      const strongLocal = local && ((local.intent === 'comida' && local.foco === 'lazer') || local.intent === 'parte_mes' || local.intent === 'economia' || local.intent === 'loja' || (local.intent === 'resumo' && /guardar|juntar|sobr/i.test(question)));
       if (strongLocal && (interpretation?.kind !== 'route' || interpretation.route.intent !== local.intent || (local.foco && !interpretation.route.foco))) {
         route = { ...local, ...(interpretation?.kind === 'route' && interpretation.route.mes && !local.mes ? { mes: interpretation.route.mes } : {}) };
       } else if (interpretation?.kind === 'route') { route = interpretation.route; understoodByAi = true; }

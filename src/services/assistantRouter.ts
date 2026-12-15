@@ -82,6 +82,8 @@ export function routeQuestion(question: string, universe: AssistantUniverse, las
   const merchantIsCategory = merchant ? universe.categoryNames.some((name) => strip(name) === strip(merchant)) : false;
   if (merchant && !merchantIsCategory && /\b(compr\w*|gast\w*|quanto|quais|cara|caro|vezes|pedi\w*|paguei)\b/.test(text) && !periods && !economia) return { intent: 'loja', busca: merchant, ...(mes ? { mes } : {}) };
   if (periods) return { intent: 'parte_mes', ...(mes ? { mes } : {}), ...(economia ? { economia: true } : {}) };
+  // "vou conseguir guardar?" é sobra/meta do mês, não análise de cortes.
+  if (/\b(vou conseguir|consigo|da pra|dá pra) (guardar|juntar|economizar)\b|\b(quanto (vai )?sobra\w*|vai sobrar)\b/.test(text) && !periods) return { intent: 'resumo', ...(mes ? { mes } : {}) };
   if (economia) return { intent: 'economia' };
   // "alimentação/comida na categoria lazer": é a comida lançada em Lazer, não o ranking de categorias.
   const foodWord = /\b(alimenta\w*|comida\w*|comer|comi|refeic\w*|lanche\w*|restaurante\w*|pizza\w*|hamburguer\w*|ifood|delivery)\b/.test(text);

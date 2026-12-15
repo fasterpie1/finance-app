@@ -11,12 +11,12 @@ import type { Intent, Route } from './assistantRouter';
 export const INTERPRETER_MODEL = 'openai/gpt-oss-20b';
 
 const INTENTS: Record<Intent | 'acao' | 'outra', string> = {
-  resumo: 'quanto gastou no total no mês, sobra, meta de guardar, como está o mês',
+  resumo: 'quanto gastou no total no mês, quanto sobra, se vai conseguir guardar, meta de guardar, como está o mês',
   categorias: 'ranking: onde/em que mais gastou, quais categorias pesaram',
   lista: 'compras ou lançamentos de UMA categoria (ou as maiores compras do mês); "quanto gastei com transporte"',
   loja: 'compras num estabelecimento, loja ou app pelo nome (Uber, iFood, Mercado Livre, Amazon)',
   comida: 'comida, comer fora, restaurante, delivery, bar; use foco "lazer" quando perguntar da comida/alimentação lançada na categoria Lazer',
-  economia: 'onde economizar, o que cortar, análise ou diagnóstico dos gastos',
+  economia: 'onde economizar, o que cortar, análise ou diagnóstico dos gastos (não é "quanto sobra")',
   parte_mes: 'em que parte do mês, semana, fim de semana ou dia da semana gasta mais',
   assinaturas: 'assinaturas e cobranças recorrentes (Netflix, Spotify, academia)',
   parcelas: 'compras parceladas, financiamento, quanto falta pagar',
@@ -43,6 +43,8 @@ export function buildInterpreterRequest(question: string, universe: AssistantUni
     '"quanto eu torrei com rango fora de casa?" → {"intencao":"comida"}',
     '"o que comprei na Shopee?" → {"intencao":"loja","loja":"Shopee"}',
     '"quanto gastei com transporte em outubro?" → {"intencao":"lista","categoria":"Transporte","mes":"Outubro ' + current.year + '"}',
+    `"vou conseguir guardar alguma coisa esse mês?" → {"intencao":"resumo","mes":"${monthLabel(current)}"}`,
+    '"onde posso cortar gastos?" → {"intencao":"economia"}',
     '"apaga a compra da padaria" → {"intencao":"acao"}',
     last ? `Pergunta anterior foi entendida como ${JSON.stringify(last)}. Se a nova for continuação ("e em outubro?", "e só lazer?"), repita o que não mudou.` : '',
   ].filter(Boolean).join('\n');

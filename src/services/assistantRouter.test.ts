@@ -233,4 +233,8 @@ describe('intérprete: a IA só entende, o app responde', () => {
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Quanto eu gastei em lazer?' }], async () => '{"intencao":"outra"}', today);
     expect(outcome?.kind === 'answer' ? outcome.answer.understood : null).toBe('compras de Lazer · este mês');
   });
+  it('"vou conseguir guardar?" é o resumo do mês, mesmo se a IA disser economia', async () => {
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'vou conseguir guardar alguma coisa esse mês?' }], async () => '{"intencao":"economia"}', today);
+    expect(outcome?.kind === 'answer' ? outcome.answer.understood : null).toBe('resumo do mês · este mês');
+  });
 });
