@@ -667,6 +667,11 @@ export function parsePlannerOutput(content: string): { calls: ToolCall[]; reply?
 const RESULT_BUDGET = 7500;
 
 export function serializeToolResults(results: ToolResult[]): string {
+  return serializeRaw(results).replace(/\*/g, ' ');
+}
+
+/** Nomes da fatura têm asterisco ("IFD*PIZZARIA") e o modelo copiava, quebrando o negrito. */
+function serializeRaw(results: ToolResult[]): string {
   let text = JSON.stringify(results.map((result) => result.ok ? { ferramenta: result.name, dados: result.data } : { ferramenta: result.name, erro: result.error }));
   if (text.length <= RESULT_BUDGET) return text;
   // Corta itens das listas mais longas até caber; avisa que a lista foi resumida.
