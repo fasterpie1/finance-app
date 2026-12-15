@@ -37,6 +37,13 @@ export function buildInterpreterRequest(question: string, universe: AssistantUni
     `Categorias: ${universe.categoryNames.join(', ')}.`,
     'Use "categoria" só quando a pergunta falar de uma categoria; "compras" genérico não é a categoria Compras.',
     'economia = true quando, além da intenção, a pessoa quer saber onde economizar.',
+    'Gíria conta: rango, lanche, comer fora, rolê de bar = comida; torrei, gastei, saiu = gastar.',
+    'Exemplos:',
+    `"quanto já gastei com alimentação na categoria lazer esse mês?" → {"intencao":"comida","mes":"${monthLabel(current)}","foco":"lazer"}`,
+    '"quanto eu torrei com rango fora de casa?" → {"intencao":"comida"}',
+    '"o que comprei na Shopee?" → {"intencao":"loja","loja":"Shopee"}',
+    '"quanto gastei com transporte em outubro?" → {"intencao":"lista","categoria":"Transporte","mes":"Outubro ' + current.year + '"}',
+    '"apaga a compra da padaria" → {"intencao":"acao"}',
     last ? `Pergunta anterior foi entendida como ${JSON.stringify(last)}. Se a nova for continuação ("e em outubro?", "e só lazer?"), repita o que não mudou.` : '',
   ].filter(Boolean).join('\n');
   return {

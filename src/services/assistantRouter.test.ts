@@ -217,11 +217,20 @@ describe('intérprete: a IA só entende, o app responde', () => {
   });
   it('a IA diz "outra": segue para o fluxo com consultas (não responde com rota errada)', async () => {
     const sent: string[] = [];
-    await answerWithTools(universe, [{ role: 'user', content: 'Quanto eu gastei em lazer?' }], async (request) => {
+    await answerWithTools(universe, [{ role: 'user', content: 'Qual foi a compra mais estranha do ano?' }], async (request) => {
       const system = String((request.messages as Array<{ content: string }>)[0].content);
       sent.push(system.slice(0, 20));
       return system.startsWith('Você classifica') ? '{"intencao":"outra"}' : '{"consultas":[],"resposta":"ok"}';
     }, today);
     expect(sent.length).toBe(2);
+  });
+  it('a IA ignora o "na categoria lazer": o sinal claro do texto prevalece', async () => {
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Quanto já gastei com alimentação na categoria lazer esse mês até o momento?' }], async () => '{"intencao":"lista","categoria":"Lazer","mes":"Dezembro 2026"}', today);
+    const answer = outcome?.kind === 'answer' ? outcome.answer : null;
+    expect(answer?.understood).toBe('comida lançada em Lazer · este mês');
+  });
+  it('a IA diz "outra" mas o app reconhece a pergunta: responde pelo app', async () => {
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Quanto eu gastei em lazer?' }], async () => '{"intencao":"outra"}', today);
+    expect(outcome?.kind === 'answer' ? outcome.answer.understood : null).toBe('compras de Lazer · este mês');
   });
 });

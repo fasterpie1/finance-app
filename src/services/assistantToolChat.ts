@@ -225,9 +225,17 @@ export async function answerWithTools(
   if (!skipToPlanner) {
     try {
       const interpretation = parseInterpretation(await send(buildInterpreterRequest(question, universe, options.lastRoute, today)), universe);
-      if (interpretation?.kind === 'route') { route = interpretation.route; understoodByAi = true; }
+      const local = routeQuestion(question, universe, options.lastRoute);
+      // Sinais inequívocos do texto (comida dentro de Lazer, parte do mês, economia, loja citada)
+      // valem mais que um palpite da IA que os ignorou.
+      const strongLocal = local && ((local.intent === 'comida' && local.foco === 'lazer') || local.intent === 'parte_mes' || local.intent === 'economia' || local.intent === 'loja');
+      if (strongLocal && (interpretation?.kind !== 'route' || interpretation.route.intent !== local.intent || (local.foco && !interpretation.route.foco))) {
+        route = { ...local, ...(interpretation?.kind === 'route' && interpretation.route.mes && !local.mes ? { mes: interpretation.route.mes } : {}) };
+      } else if (interpretation?.kind === 'route') { route = interpretation.route; understoodByAi = true; }
+      else if (interpretation?.kind === 'acao') skipToPlanner = true;
+      // "outra" ou resposta ilegível: se o app reconhece a pergunta, responde; senão vai para as consultas.
+      else if (local) route = local;
       else if (interpretation) skipToPlanner = true;
-      else route = routeQuestion(question, universe, options.lastRoute);
     } catch {
       route = routeQuestion(question, universe, options.lastRoute);
     }
