@@ -63,6 +63,18 @@ describe('roteador local: cada pergunta vai para a consulta certa, sem IA', () =
     expect(route('Quanto falta das parcelas?')).toEqual({ intent: 'parcelas' });
     expect(route('Quais contas fixas eu tenho?')).toEqual({ intent: 'fixas' });
   });
+  it('"maiores" não vira maio, e "compras" genérico não vira a categoria Compras', () => {
+    const u = { ...universe, categoryNames: [...universe.categoryNames, 'Compras'] };
+    expect(routeQuestion('Quais foram minhas maiores compras em novembro?', u)).toEqual({ intent: 'lista', mes: 'novembro' });
+    expect(routeQuestion('Quanto gastei em compras em outubro?', u)).toEqual({ intent: 'lista', mes: 'outubro', categoria: 'Compras' });
+    expect(routeQuestion('E só compras?', u, { intent: 'categorias', mes: 'dezembro' })).toEqual({ intent: 'lista', mes: 'dezembro', categoria: 'Compras' });
+  });
+  it('loja pelo nome: "no Mercado Livre", "no Uber"', () => {
+    expect(route('Qual foi a compra mais cara que fiz no Mercado Livre?')).toEqual({ intent: 'loja', busca: 'Mercado Livre' });
+    expect(route('Quanto gastei no Uber em outubro?')).toEqual({ intent: 'loja', busca: 'Uber', mes: 'outubro' });
+    // Nome que é categoria continua sendo categoria.
+    expect(route('Quanto gastei com Transporte?')).toEqual({ intent: 'lista', categoria: 'Transporte' });
+  });
   it('pedido de mudança nunca é respondido pelo roteador', () => {
     expect(route('Apaga a compra da padaria')).toBeNull();
     expect(route('Lança uma conta fixa de academia de R$ 99')).toBeNull();
@@ -106,6 +118,10 @@ describe('respostas montadas pelo app', () => {
     const text = plain(answer({ intent: 'assinaturas', mes: 'novembro' }));
     expect(text).toContain('Em novembro, suas assinaturas somam **R$ 137,50** (1 cobrança)');
     expect(text).toContain('Estavam em outubro e ainda não vieram: NETFLIX.COM (R$ 55,90)');
+  });
+  it('loja: total, a mais cara e a tabela com o mês', () => {
+    const text = plain(answer({ intent: 'loja', busca: 'Uber' }));
+    expect(text).toContain('compras com \\"Uber\\" somam **R$ 120,00** da sua parte. A mais cara foi **R$ 40,00**');
   });
   it('mês que não existe vira frase clara', () => {
     expect(plain(answer({ intent: 'resumo', mes: 'março' }))).toContain('Não encontrei março entre os meses cadastrados');

@@ -57,7 +57,7 @@ const strip = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]
 /** Plano de reserva, sem IA: mês, categoria, "só meus" e se é lista ou total, tirados da pergunta. */
 export function localPlan(question: string, universe: AssistantUniverse): { calls: Array<{ name: string; args: Record<string, unknown> }> } | null {
   const text = strip(question);
-  const monthMatch = text.match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|mes passado|este mes|esse mes)(?:\s+(?:de\s+)?(\d{4}))?/);
+  const monthMatch = text.match(/\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|mes passado|este mes|esse mes)\b(?:\s+(?:de\s+)?(\d{4}))?/);
   const month = monthMatch ? `${monthMatch[1]}${monthMatch[2] ? ` ${monthMatch[2]}` : ''}` : undefined;
   const category = universe.categoryNames.find((name) => new RegExp(`\\b${strip(name)}\\b`).test(text));
   const mine = /\b(so (?:os |as )?(?:meus|minhas)|sem terceiros|minha parte|so meu|so minha)/.test(text);
@@ -248,7 +248,7 @@ export async function answerWithTools(
   // Regras que não dependem do modelo lembrar: "meses fechados" sempre tira o mês em andamento.
   const closedOnly = /\bfechad|sem (?:contar )?(?:o )?m[eê]s atual|sem dezembro|tirando (?:o )?m[eê]s atual/i.test(question);
   let calls = closedOnly ? planned.map((call) => ({ ...call, args: { ...call.args, excluir_atual: true } })) : planned;
-  const namedMonth = question.match(/\b(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|m[eê]s passado|este m[eê]s|esse m[eê]s)(?:\s+(?:de\s+)?(\d{4}))?/i);
+  const namedMonth = question.match(/\b(janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|m[eê]s passado|este m[eê]s|esse m[eê]s)\b(?:\s+(?:de\s+)?(\d{4}))?/i);
   const month = namedMonth ? `${namedMonth[1]}${namedMonth[2] ? ` ${namedMonth[2]}` : ''}` : undefined;
   if (food && !periods && !analysis) {
     calls = [{ name: 'gastos_com_comida', args: month ? { mes: month } : {} }];

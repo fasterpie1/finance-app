@@ -84,7 +84,7 @@ function matchesSearch(name: string, search: string, words: string[]): boolean {
   return target.includes(search) || words.some((word) => target.includes(word));
 }
 
-function filterEntries(entries: SpendingEntry[], universe: AssistantUniverse, args: ToolArgs): SpendingEntry[] {
+function filterEntries(entries: SpendingEntry[], universe: AssistantUniverse, args: ToolArgs, keepRefunds = false): SpendingEntry[] {
   const categories = (Array.isArray(args.categorias) ? args.categorias : typeof args.categoria === 'string' ? [args.categoria] : [])
     .filter((value): value is string => typeof value === 'string').map(normalize);
   const search = typeof args.busca === 'string' ? normalize(args.busca) : '';
@@ -92,7 +92,7 @@ function filterEntries(entries: SpendingEntry[], universe: AssistantUniverse, ar
   const words = search.split(/[^a-z0-9]+/).filter((word) => word.length >= 4 && !GENERIC_WORDS.has(word));
   const owner = typeof args.dono === 'string' ? normalize(args.dono) : '';
   return entries.filter((entry) => {
-    if (entry.isRefund) return false;
+    if (entry.isRefund && !keepRefunds) return false;
     if (categories.length && !categories.includes(normalize(entry.category ? universe.categoryLabel(entry.category) : 'sem categoria'))) return false;
     if (search && !matchesSearch(entry.merchant, search, words)) return false;
     // "Só meus": tudo que tem parte minha (a dividida entra com o meu pedaço); de terceiro fica fora.
@@ -139,7 +139,8 @@ function categoryTable(universe: AssistantUniverse, months: BudgetMonth[], src: 
   const byCategory = new Map<string, number[]>();
   const grossByCategory = new Map<string, number[]>();
   months.forEach((month, index) => {
-    for (const entry of filterEntries(getSpendingEntries(month, chartSource(src), true), universe, filter)) {
+    // Estorno abate da categoria: o total bate com o resumo do mês.
+    for (const entry of filterEntries(getSpendingEntries(month, chartSource(src), true), universe, filter, true)) {
       const label = entry.category ? universe.categoryLabel(entry.category) : 'Sem categoria';
       if (!byCategory.has(label)) { byCategory.set(label, months.map(() => 0)); grossByCategory.set(label, months.map(() => 0)); }
       byCategory.get(label)![index] += entry.cents;

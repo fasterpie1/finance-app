@@ -12,19 +12,21 @@ import { getSpendingEntries } from './spendingInsights';
  * inventado. A IA fica só para o que o roteador não reconhece, e mesmo assim só para escolher a consulta.
  */
 
-export type Intent = 'economia' | 'parte_mes' | 'comida' | 'categorias' | 'lista' | 'resumo' | 'assinaturas' | 'parcelas' | 'fixas';
+export type Intent = 'economia' | 'parte_mes' | 'comida' | 'categorias' | 'lista' | 'resumo' | 'assinaturas' | 'parcelas' | 'fixas' | 'loja';
 
 export interface Route {
   intent: Intent;
   mes?: string;
   categoria?: string;
+  /** Nome da loja ou estabelecimento ("Mercado Livre", "Uber"). */
+  busca?: string;
   /** "Onde economizar" junto com outra pergunta (ex.: parte do mês). */
   economia?: boolean;
 }
 
 const strip = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-const MONTH_RE = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|mes passado|este mes|esse mes|mes atual|neste mes|nesse mes)(?:\s+(?:de\s+)?(\d{4}))?/;
+const MONTH_RE = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|mes passado|este mes|esse mes|mes atual|neste mes|nesse mes)\b(?:\s+(?:de\s+)?(\d{4}))?/;
 const ACTION_RE = /\b(apag\w*|exclu\w*|remov\w*|lanc(?:a|ar|e)|cadastr\w*|adicion\w*|marc(?:a|ar|e)|mud(?:a|ar|e)|troc(?:a|ar|e)|cri(?:a|ar|e)|registr\w*)\b/;
 
 export function extractMonth(text: string): string | undefined {
@@ -36,7 +38,22 @@ export function extractMonth(text: string): string | undefined {
 
 export function extractCategory(text: string, universe: AssistantUniverse): string | undefined {
   const value = strip(text);
-  return universe.categoryNames.find((name) => new RegExp(`\\b${strip(name)}\\b`).test(value));
+  return universe.categoryNames.find((name) => {
+    const key = strip(name);
+    if (!new RegExp(`\\b${key}\\b`).test(value)) return false;
+    // "minhas compras", "maiores compras": a palavra é genérica; a categoria Compras só quando dita como tal.
+    if (key === 'compras') return /\b(categoria (de )?compras|em compras|com compras|so compras|e compras)\b/.test(value);
+    return true;
+  });
+}
+
+/** Nome de loja na pergunta: "no Mercado Livre", "da Amazon", "com Uber" (com inicial maiúscula). */
+export function extractMerchant(question: string): string | undefined {
+  const match = question.match(/\b(?:no|na|do|da|nos|nas|com o|com a|com|em)\s+((?:[A-Z0-9][\wÀ-ÿ&'.*-]*)(?:\s+[A-Z0-9][\wÀ-ÿ&'.*-]*){0,2})/);
+  if (!match) return undefined;
+  const name = match[1].trim();
+  const generic = /^(Janeiro|Fevereiro|Março|Marco|Abril|Maio|Junho|Julho|Agosto|Setembro|Outubro|Novembro|Dezembro|Lazer|Alimentação|Compras|Transporte|Saúde|Pix|Cartão|Débito)$/i;
+  return name.length >= 3 && !generic.test(name.split(/\s+/)[0]) ? name : undefined;
 }
 
 /** Perguntas de continuação: "e em outubro?", "e só lazer?", "e no mês passado?", "agora setembro". */
@@ -53,6 +70,10 @@ export function routeQuestion(question: string, universe: AssistantUniverse, las
   const periods = /\b(parte do mes|inicio do mes|comeco do mes|meio do mes|fim do mes|final do mes|quinzena|fim de semana|final de semana|dia da semana|que dia|qual semana)\b/.test(text);
   const food = /\b(comida|comer fora|como fora|comendo fora|restaurante\w*|delivery|ifood|lanche\w*|pizza\w*|hamburguer\w*|bares|bar|bebida\w*|cerveja\w*)\b/.test(text);
 
+  // Loja citada pelo nome: histórico de compras nela (antes das outras rotas, que olham só o texto).
+  const merchant = extractMerchant(question);
+  const merchantIsCategory = merchant ? universe.categoryNames.some((name) => strip(name) === strip(merchant)) : false;
+  if (merchant && !merchantIsCategory && /\b(compr\w*|gast\w*|quanto|quais|cara|caro|vezes|pedi\w*|paguei)\b/.test(text) && !periods && !economia) return { intent: 'loja', busca: merchant, ...(mes ? { mes } : {}) };
   if (periods) return { intent: 'parte_mes', ...(mes ? { mes } : {}), ...(economia ? { economia: true } : {}) };
   if (economia) return { intent: 'economia' };
   if (food) return { intent: 'comida', ...(mes ? { mes } : {}) };
@@ -87,6 +108,7 @@ export function routeCalls(route: Route): ToolCall[] {
     case 'parcelas': return [{ name: 'parcelas', args: mes }];
     case 'fixas': return [{ name: 'contas_fixas', args: mes }];
     case 'assinaturas': return [];
+    case 'loja': return [{ name: 'lancamentos', args: { ...(route.mes ? { mes: route.mes } : { ultimos: 6, ate: 'este mes' }), busca: route.busca, dono: 'meu', ordenar: 'valor', limite: 10 } }];
   }
 }
 
@@ -148,7 +170,7 @@ export function buildRouteAnswer(route: Route, results: ToolResult[], universe: 
     if (lazer && lazer.valor > 100) blocks.push({ tipo: 'aviso', texto: 'Parte do seu Lazer costuma ser comida e bar. Pergunte "quanto gasto com comida?" para ver separado.' });
     const note = suspiciousNote(universe, today, [monthName]);
     if (note) blocks.push(note);
-    return { blocks, suggestions: [rows[0] ? `Quais compras de ${rows[0].categoria.toLowerCase()}?` : 'Onde posso economizar?', 'E no mês passado?'] };
+    return { blocks, suggestions: [rows[0] ? `E só ${rows[0].categoria.toLowerCase()}?` : 'Onde posso economizar?', 'E no mês passado?'] };
   }
 
   if (route.intent === 'lista') {
@@ -163,6 +185,21 @@ export function buildRouteAnswer(route: Route, results: ToolResult[], universe: 
     blocks.push({ tipo: 'tabela', colunas: ['Data', 'Onde', 'Sua parte'], linhas: items.map((item) => [String(item.data), String(item.estabelecimento).replace(/\*/g, ' '), String(item.minha_parte)]) });
     blocks.push({ tipo: 'aviso', texto: route.categoria === 'Alimentação' ? `${MINE} Comida que você lançou em Lazer (pizzaria, hambúrguer, iFood) não entra aqui: pergunte "quanto gasto com comida?" para ver tudo junto.` : MINE });
     return { blocks, suggestions: ['E no mês passado?', 'Onde posso economizar?'] };
+  }
+
+  if (route.intent === 'loja') {
+    const list = data('lancamentos');
+    if (!list) return null;
+    const items = (list.itens as Row[]) ?? [];
+    const months = (list.meses as string[]) ?? [];
+    const period = months.length === 1 ? `Em ${lower(months[0])}` : `De ${lower(months[0])} a ${lower(months[months.length - 1])}`;
+    if (!items.length) return { blocks: [{ tipo: 'texto', texto: `${period}, não achei compras da sua parte com "${route.busca}" no nome.` }, { tipo: 'aviso', texto: 'A busca olha o nome que aparece na fatura ou no lançamento: tente uma parte do nome (ex.: "Mercado" em vez de "Mercado Livre").' }], suggestions: [] };
+    const top = items[0];
+    const found = Number(list.encontrados);
+    blocks.push({ tipo: 'texto', texto: `${period}, ${found} ${found === 1 ? 'compra' : 'compras'} com "${route.busca}" somam **${String(list.total_minha_parte)}** da sua parte. A mais cara foi **${String(top.minha_parte)}** (${String(top.estabelecimento).replace(/\*/g, ' ')}, ${String(top.data)}${months.length > 1 ? `, ${lower(String(top.mes))}` : ''}).` });
+    blocks.push({ tipo: 'tabela', colunas: months.length > 1 ? ['Mês', 'Data', 'Onde', 'Sua parte'] : ['Data', 'Onde', 'Sua parte'], linhas: items.map((item) => [...(months.length > 1 ? [lower(String(item.mes))] : []), String(item.data), String(item.estabelecimento).replace(/\*/g, ' '), `${String(item.minha_parte)}${item.parcela ? ' (parcela)' : ''}`]) });
+    blocks.push({ tipo: 'aviso', texto: MINE });
+    return { blocks, suggestions: ['Onde posso economizar?', 'Quais assinaturas eu pago?'] };
   }
 
   if (route.intent === 'resumo') {

@@ -172,7 +172,13 @@ body[data-theme='light'] .theme-card-view .cc-fixed-badge { background: #fae8ff;
 .chat-highlight-ask { margin-top: 4px; font-size: 11px; font-weight: 600; color: #60a5fa; }
 .chat-highlight.is-alert { border-color: color-mix(in srgb, #f59e0b 45%, var(--ui-border, #262626)); }
 .chat-highlight.is-alert .chat-highlight-text { color: #fbbf24; }
-@media (max-width: 380px) {
+@media (max-width: 520px) {
+  .chat-highlights { gap: 6px; }
+  .chat-highlight { padding: 10px 11px; border-radius: 12px; }
+  .chat-highlight-value { font-size: 16px; }
+  .chat-highlight-text { font-size: 11px; }
+}
+@media (max-width: 300px) {
   .chat-highlights { grid-template-columns: 1fr; }
 }
 body[data-theme='light'] .chat-highlight { background: #ffffff; border-color: #dfe4ea; color: #1e293b; }
