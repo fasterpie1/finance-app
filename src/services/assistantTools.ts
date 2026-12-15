@@ -732,7 +732,13 @@ export type AnswerBlock =
   | { tipo: 'lista'; itens: string[] }
   | { tipo: 'aviso'; texto: string };
 
-export interface StructuredAnswer { blocks: AnswerBlock[]; suggestions: string[] }
+export interface StructuredAnswer {
+  blocks: AnswerBlock[];
+  suggestions: string[];
+  /** "Entendi: …" — o que a pergunta virou, mostrado no topo da resposta. */
+  understood?: string;
+  understoodBy?: 'ia' | 'app';
+}
 
 const str = (value: unknown) => (typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '');
 

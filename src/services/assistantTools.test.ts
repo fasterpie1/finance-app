@@ -40,6 +40,9 @@ const universe: AssistantUniverse = {
   dashboard: { totalPlanned: 0, totalPaid: 0, remaining: 0 },
 };
 
+/** A 1ª chamada agora é o intérprete (só entende a pergunta). */
+const isInterpreter = (request: Record<string, unknown>) => String((request.messages as Array<{ content: string }>)[0].content).startsWith('Você classifica');
+
 describe('ferramentas da IA', () => {
   it('meta: a previsão de sobra responde se vai bater, mesmo sem nada guardado ainda', () => {
     const [result] = runAssistantTools([{ name: 'resumo_mes', args: { mes: 'mês passado' } }], universe, today);
@@ -123,7 +126,7 @@ describe('formato das respostas', () => {
       '{"ferramentas":[{"nome":"resumo_mes","args":{"mes":"Novembro 2026"}}]}',
       '{"blocos":[{"tipo":"texto","texto":"Sim, a previsão cobre a meta."}]}',
     ];
-    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'dá pra bater o objetivo de novembro?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'dá pra bater o objetivo de novembro?' }], async (request) => { if (isInterpreter(request)) return '{"intencao":"outra"}'; sent.push(request); return replies.shift()!; }, today);
     expect(outcome?.kind).toBe('answer');
     const answerSystem = String((sent[1].messages as Array<{ content: string }>)[0].content);
     expect(answerSystem.replace(/[\u00a0\u202f]/g, ' ')).toContain('"sobra_prevista_cobre_a_meta":true');
@@ -145,7 +148,8 @@ describe('recusa de função nativa', () => {
     const { GroqRequestError, classifyGroqError } = await import('./groq');
     expect(classifyGroqError('Tool choice is none, but model called a tool', 400).kind).toBe('format');
     let calls = 0;
-    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'oi' }], async () => {
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'oi' }], async (request) => {
+      if (isInterpreter(request)) return '{"intencao":"outra"}';
       calls += 1;
       if (calls === 1) throw new GroqRequestError('Tool choice is none, but model called a tool', 'format');
       return '{"consultas":[],"resposta":"Oi! Posso ajudar com seus gastos."}';
@@ -206,7 +210,7 @@ describe('análise e economia', () => {
   it('pedido de análise: o app monta a resposta inteira, sem chamar a IA', async () => {
     const sent: Array<Record<string, unknown>> = [];
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Vendo minhas compras no cartão e pix onde posso economizar?' }], async (request) => { sent.push(request); return '{}'; }, today);
-    expect(sent).toHaveLength(0);
+    expect(sent).toHaveLength(1); // só o intérprete; a resposta sai do app
     const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
     expect(text).toContain('Pela média de Outubro, Novembro (meses fechados), suas compras do dia a dia somam **R$ 146,53/mês**. Dezembro (em andamento) soma R$ 0,00');
     expect(text).toContain('Lazer: média de R$ 146,53/mês (R$ 146,53 é comida fora). Cortar 20% libera cerca de R$ 29,31/mês. Seu melhor mês foi Outubro, com R$ 79,00. Onde mais pesa: IFD PIZZARIA');
@@ -223,7 +227,7 @@ describe('análise e economia', () => {
   it('"em qual parte do mês" responde por períodos, com o mês citado, sem chamar a IA', async () => {
     const sent: Array<Record<string, unknown>> = [];
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Em qual parte do mês gastei mais em novembro?' }], async (request) => { sent.push(request); return '{}'; }, today);
-    expect(sent).toHaveLength(0);
+    expect(sent).toHaveLength(1); // só o intérprete; a resposta sai do app
     const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
     expect(text).toContain('Em novembro, você gasta mais no **início do mês** (dias 1 a 10): **R$ 214,06**, 100% das compras do dia a dia.');
     expect(text).toContain('Onde mais gastou no início: IFD PIZZARIA R$ 114,06, JANTAR R$ 100,00');
@@ -256,6 +260,7 @@ describe('análise e economia', () => {
     const sent: Array<Record<string, unknown>> = [];
     let calls = 0;
     const outcome = await answerWithTools({ ...universe, months: [october, mixed, december] }, [{ role: 'user', content: 'Me passa as compras no cartão de novembro, só as minhas' }], async (request) => {
+      if (isInterpreter(request)) return '{"intencao":"outra"}';
       calls += 1;
       if (calls <= 2) throw new GroqRequestError('Tool choice is none, but model called a tool', 'format');
       sent.push(request);
@@ -272,7 +277,7 @@ describe('análise e economia', () => {
     const food: BudgetMonth = { ...november, bills: [], creditCardInvoices: [invoice('fd', 'Novembro', [['IFD*PIZZARIA', 8000, 'lazer'], ['Hambúrguer', 4000, 'lazer'], ['Cerveja', 3000, 'lazer'], ['Cinema', 5000, 'lazer'], ['Mercado Assai', 30000, 'alimentacao'], ['PIZZA DA ANA', 9900, 'lazer', 'THIRD_PARTY']])] };
     const sent: unknown[] = [];
     const outcome = await answerWithTools({ ...universe, months: [october, food, december] }, [{ role: 'user', content: 'Quanto gastei com comida em novembro?' }], async (request) => { sent.push(request); return '{}'; }, today);
-    expect(sent).toHaveLength(0);
+    expect(sent).toHaveLength(1); // só o intérprete; a resposta sai do app
     const text = JSON.stringify(outcome).replace(/[\u00a0\u202f]/g, ' ');
     expect(text).toContain('Em novembro, comida somou **R$ 420,00** da sua parte: R$ 300,00 em Alimentação e **R$ 120,00** de comida que você lançou em Lazer. Bares e bebidas, também em Lazer, foram R$ 30,00.');
     expect(text).toContain('Lazer de fato');
@@ -294,7 +299,8 @@ describe('análise e economia', () => {
     const waits: number[] = [];
     setToolChatWait(async (ms) => { waits.push(ms); });
     let calls = 0;
-    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'oi' }], async () => {
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'oi' }], async (request) => {
+      if (isInterpreter(request)) return '{"intencao":"outra"}';
       calls += 1;
       if (calls === 1) throw new GroqRequestError('rate limit', 'rate_limit', 4, 'groq');
       return '{"consultas":[],"resposta":"Oi!"}';

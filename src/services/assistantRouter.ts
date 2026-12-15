@@ -31,6 +31,11 @@ const strip = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').
 const MONTH_RE = /\b(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|mes passado|este mes|esse mes|mes atual|neste mes|nesse mes)\b(?:\s+(?:de\s+)?(\d{4}))?/;
 const ACTION_RE = /\b(apag\w*|exclu\w*|remov\w*|lanc(?:a|ar|e)|cadastr\w*|adicion\w*|marc(?:a|ar|e)|mud(?:a|ar|e)|troc(?:a|ar|e)|cri(?:a|ar|e)|registr\w*)\b/;
 
+/** Pedido de mudança (lançar, apagar, marcar): nunca respondido como consulta. */
+export function isActionRequest(question: string): boolean {
+  return ACTION_RE.test(strip(question));
+}
+
 export function extractMonth(text: string): string | undefined {
   const match = strip(text).match(MONTH_RE);
   if (!match) return undefined;

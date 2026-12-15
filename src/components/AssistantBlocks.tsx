@@ -6,6 +6,7 @@ import './AssistantBlocks.css';
 export function AssistantBlocks({ answer, onSuggestion }: { answer: StructuredAnswer; onSuggestion?: (text: string) => void }) {
   return (
     <div className="ai-blocks">
+      {answer.understood && <p className="ai-block-understood">Entendi: {answer.understood}</p>}
       {answer.blocks.map((block, index) => {
         if (block.tipo === 'texto') return <div key={index} className="ai-block-text"><MarkdownLite text={block.texto} /></div>;
         if (block.tipo === 'aviso') return <p key={index} className="ai-block-note">{block.texto}</p>;

@@ -1,6 +1,7 @@
 import type { AssistantUniverse } from './assistantContext';
 import { GroqRequestError } from './groq';
-import { buildRouteAnswer, findSuspiciousMonths, routeCalls, routeQuestion, type Route } from './assistantRouter';
+import { buildRouteAnswer, findSuspiciousMonths, isActionRequest, routeCalls, routeQuestion, type Route } from './assistantRouter';
+import { buildInterpreterRequest, describeRoute, parseInterpretation } from './assistantInterpreter';
 import { monthLabel } from './assistantContext';
 import {
   buildAnswerSystem, buildPlannerSystem, parsePlannerOutput, parseStructuredAnswer, runAssistantTools,
@@ -215,7 +216,22 @@ export async function answerWithTools(
   const question = [...history].reverse().find((message) => message.role === 'user')?.content ?? '';
   // 1º o roteador local: perguntas conhecidas (e continuações como "e em outubro?") saem do app,
   // sem token nenhum. A IA só entra no que ele não reconhece.
-  const route = routeQuestion(question, universe, options.lastRoute);
+  // 1) A IA só ENTENDE a pergunta (chamada curta, sem nenhum dado financeiro). 2) O app consulta e
+  // escreve a resposta com os números exatos. Se a IA estiver fora ou no limite, o roteador local
+  // entende sozinho; se ela disser "outra", segue o fluxo com consultas abaixo.
+  let route: Route | null = null;
+  let understoodByAi = false;
+  let skipToPlanner = isActionRequest(question);
+  if (!skipToPlanner) {
+    try {
+      const interpretation = parseInterpretation(await send(buildInterpreterRequest(question, universe, options.lastRoute, today)), universe);
+      if (interpretation?.kind === 'route') { route = interpretation.route; understoodByAi = true; }
+      else if (interpretation) skipToPlanner = true;
+      else route = routeQuestion(question, universe, options.lastRoute);
+    } catch {
+      route = routeQuestion(question, universe, options.lastRoute);
+    }
+  }
   if (route) {
     const routeResults = runAssistantTools(routeCalls(route), universe, today);
     const answer = ['economia', 'parte_mes', 'comida'].includes(route.intent)
@@ -231,6 +247,8 @@ export async function answerWithTools(
         const note = suspiciousMonthNote(universe, today, [...used, ...fromBase]);
         if (note) answer.blocks.splice(1, 0, note);
       }
+      answer.understood = describeRoute(route);
+      answer.understoodBy = understoodByAi ? 'ia' : 'app';
       return { kind: 'answer', answer, route };
     }
   }

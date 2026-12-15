@@ -187,3 +187,7 @@ body[data-theme='light'] .chat-highlight-text { color: #475569; }
 body[data-theme='light'] .chat-highlight-ask { color: #2563eb; }
 body[data-theme='light'] .chat-highlight.is-alert { border-color: #f59e0b; }
 body[data-theme='light'] .chat-highlight.is-alert .chat-highlight-text { color: #b45309; }
+
+/* "Entendi: …" no topo da resposta da IA */
+.ai-block-understood { margin: 0 0 6px; font-size: 11px; color: #8b8b8b; letter-spacing: 0.01em; }
+body[data-theme='light'] .ai-block-understood { color: #64748b; }
