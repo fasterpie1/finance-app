@@ -228,7 +228,11 @@ export function buildRouteAnswer(route: Route, results: ToolResult[], universe: 
       const g = goal as Row;
       goalText = g.meta_ja_atingida ? ` A meta de guardar (${String(g.meta)}) já foi batida.` : g.sobra_prevista_cobre_a_meta ? ` Pela previsão, a sobra cobre a meta de ${String(g.meta)}.` : ` Pela previsão, falta ${String(g.diferenca_sobra_menos_meta).replace('-', '')} para a meta de ${String(g.meta)}.`;
     }
-    blocks.push({ tipo: 'texto', texto: `Em ${lower(monthName)}${partial ? ' (em andamento)' : ''}, sua parte de gastos é **${String(summary.gasto_total_minha_parte)}** e a sobra prevista é **${String(summary.sobra_prevista)}**.${goalText}` });
+    const leftover = parseBRL(summary.sobra_prevista);
+    const verdict = leftover < 0
+      ? ` Pela previsão, **não sobra nada**: o mês fecha ${brl(universe, Math.abs(leftover))} no vermelho.`
+      : leftover > 0 ? ` Pela previsão, sobram **${String(summary.sobra_prevista)}**.` : '';
+    blocks.push({ tipo: 'texto', texto: `Em ${lower(monthName)}${partial ? ' (em andamento)' : ''}, sua parte de gastos é **${String(summary.gasto_total_minha_parte)}** para uma entrada de ${String(summary.entrada)}.${verdict}${goalText}` });
     blocks.push({ tipo: 'destaques', itens: [
       { rotulo: 'Entrada', valor: String(summary.entrada) },
       { rotulo: 'Cartão (sua parte)', valor: String(card.minha_parte), nota: `de ${String(card.fatura_bruta)} da fatura` },

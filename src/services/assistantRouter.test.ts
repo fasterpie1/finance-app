@@ -117,7 +117,7 @@ describe('respostas montadas pelo app', () => {
   it('resumo do mês com sobra e meta', () => {
     const text = plain(answer({ intent: 'resumo', mes: 'dezembro' }));
     expect(text).toContain('Em dezembro (em andamento)');
-    expect(text).toContain('sobra prevista');
+    expect(text).toContain('Pela previsão, sobram');
     expect(text).toContain('Pela previsão, a sobra cobre a meta de R$ 2.000,00');
   });
   it('assinaturas: as do mês e as que pararam de vir', () => {
