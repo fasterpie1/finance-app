@@ -119,6 +119,18 @@ describe('respostas montadas pelo app', () => {
     expect(text).toContain('Em novembro, suas assinaturas somam **R$ 137,50** (1 cobrança)');
     expect(text).toContain('Estavam em outubro e ainda não vieram: NETFLIX.COM (R$ 55,90)');
   });
+  it('loja com nome de duas palavras exige as duas; nome colado ou cortado na fatura também vale', () => {
+    const u = { ...universe, months: [month('Outubro', [['MERCADO*MERCADOLIVR', 9300, 'compras'], ['MERCADOLIVRE', 5000, 'compras'], ['Mercado Assai', 29650, 'alimentacao'], ['Mercado', 3550, 'alimentacao']]), dezembro] };
+    const r: Route = { intent: 'loja', busca: 'Mercado Livre' };
+    const text = plain(buildRouteAnswer(r, runAssistantTools(routeCalls(r), u, today), u, today));
+    expect(text).toContain('2 compras com \\"Mercado Livre\\" somam **R$ 143,00**');
+    expect(text).not.toContain('Assai');
+  });
+  it('"maiores compras" sem categoria não traz contas fixas', () => {
+    const text = plain(answer({ intent: 'lista', mes: 'novembro' }));
+    expect(text).not.toContain('Condomínio');
+    expect(text).toContain('Padaria');
+  });
   it('loja: total, a mais cara e a tabela com o mês', () => {
     const text = plain(answer({ intent: 'loja', busca: 'Uber' }));
     expect(text).toContain('compras com \\"Uber\\" somam **R$ 120,00** da sua parte. A mais cara foi **R$ 40,00**');

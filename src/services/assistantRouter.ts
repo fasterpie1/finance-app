@@ -103,12 +103,12 @@ export function routeCalls(route: Route): ToolCall[] {
     case 'parte_mes': return [{ name: 'gastos_por_parte_do_mes', args: mes }, ...(route.economia ? [{ name: 'onde_economizar', args: {} }] : [])];
     case 'comida': return [{ name: 'gastos_com_comida', args: mes }];
     case 'categorias': return [{ name: 'gastos_por_categoria', args: { meses: [route.mes ?? 'este mes'] } }];
-    case 'lista': return [{ name: 'lancamentos', args: { ...mes, ...(route.categoria ? { categoria: route.categoria } : {}), dono: 'meu', ordenar: 'valor', limite: 12 } }];
+    case 'lista': return [{ name: 'lancamentos', args: { ...mes, ...(route.categoria ? { categoria: route.categoria } : { so_compras: true }), dono: 'meu', ordenar: 'valor', limite: 12 } }];
     case 'resumo': return [{ name: 'resumo_mes', args: mes }];
     case 'parcelas': return [{ name: 'parcelas', args: mes }];
     case 'fixas': return [{ name: 'contas_fixas', args: mes }];
     case 'assinaturas': return [];
-    case 'loja': return [{ name: 'lancamentos', args: { ...(route.mes ? { mes: route.mes } : { ultimos: 6, ate: 'este mes' }), busca: route.busca, dono: 'meu', ordenar: 'valor', limite: 10 } }];
+    case 'loja': return [{ name: 'lancamentos', args: { ...(route.mes ? { mes: route.mes } : { ultimos: 6, ate: 'este mes' }), busca: route.busca, busca_todas: true, dono: 'meu', ordenar: 'valor', limite: 10 } }];
   }
 }
 
@@ -178,7 +178,7 @@ export function buildRouteAnswer(route: Route, results: ToolResult[], universe: 
     if (!list) return null;
     const monthName = String((list.meses as string[])[0] ?? '');
     const items = (list.itens as Row[]) ?? [];
-    const what = route.categoria ? `de ${route.categoria.toLowerCase()}` : '';
+    const what = route.categoria ? `de ${route.categoria.toLowerCase()}` : 'de compras';
     if (!items.length) return { blocks: [{ tipo: 'texto', texto: `Não achei compras ${what} da sua parte em ${lower(monthName)}.` }], suggestions: ['E no mês passado?'] };
     const found = Number(list.encontrados);
     blocks.push({ tipo: 'texto', texto: `Em ${lower(monthName)}, ${found} ${found === 1 ? 'lançamento' : 'lançamentos'} ${what} somam **${String(list.total_minha_parte)}** da sua parte${found > items.length ? `; os ${items.length} maiores abaixo` : ''}.` });

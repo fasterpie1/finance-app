@@ -94,7 +94,15 @@ function filterEntries(entries: SpendingEntry[], universe: AssistantUniverse, ar
   return entries.filter((entry) => {
     if (entry.isRefund && !keepRefunds) return false;
     if (categories.length && !categories.includes(normalize(entry.category ? universe.categoryLabel(entry.category) : 'sem categoria'))) return false;
-    if (search && !matchesSearch(entry.merchant, search, words)) return false;
+    if (search && args.busca_todas === true) {
+      // Loja com nome de várias palavras ("Mercado Livre"): todas precisam aparecer, aceitando o
+      // nome colado ou cortado da fatura ("MERCADOLIVR").
+      const target = normalize(entry.merchant).replace(/[^a-z0-9]/g, '');
+      const all = search.split(/[^a-z0-9]+/).filter((word) => word.length >= 2);
+      if (!all.every((word) => target.includes(word.length > 4 ? word.slice(0, word.length - 1) : word))) return false;
+    } else if (search && !matchesSearch(entry.merchant, search, words)) return false;
+    // "Compras": tira contas fixas/mensais e financiamento (não são compra).
+    if (args.so_compras === true && ((entry.id.startsWith('bill:') && !entry.isPurchase && !entry.isInstallment) || entry.category === 'financiamento')) return false;
     // "Só meus": tudo que tem parte minha (a dividida entra com o meu pedaço); de terceiro fica fora.
     if (owner === 'meu' && (entry.owner === 'THIRD_PARTY' || entry.cents <= 0)) return false;
     if (owner === 'compartilhado' && entry.owner !== 'SHARED') return false;
