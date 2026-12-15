@@ -9,6 +9,7 @@ import { MarkdownLite } from './MarkdownLite';
 import { AssistantBlocks } from './AssistantBlocks';
 import { blocksToText, type StructuredAnswer } from '../services/assistantTools';
 import { answerWithTools } from '../services/assistantToolChat';
+import { buildOpeningHighlights, type OpeningHighlight, type Route } from '../services/assistantRouter';
 import { isToolAnswersEnabled } from '../services/assistantFlags';
 import {
   type AssistantUniverse,
@@ -45,6 +46,8 @@ interface Props {
   onCommand?: (command: AssistantCommand) => AssistantOutcome;
   /** Consultas pelo fluxo com ferramentas. Sem valor, segue a chave do navegador (`?ia=nova`). */
   toolAnswers?: boolean;
+  /** Olho fechado: os destaques escondem os valores. */
+  hideValues?: boolean;
 }
 
 export interface CalendarAssistantActions {
@@ -121,7 +124,7 @@ function normalizeForMatch(value: string): string {
   return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, embedded = false, quickPurchase = false, quickPrompt, onQuickPromptConsumed, calendarActions, onCommand, toolAnswers }) => {
+export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, embedded = false, quickPurchase = false, quickPrompt, onQuickPromptConsumed, calendarActions, onCommand, toolAnswers, hideValues = false }) => {
   const { t, locale, formatMoney } = usePreferences();
   const [useToolAnswers] = useState(() => toolAnswers ?? isToolAnswersEnabled());
   const [messages, setMessages] = useState<Message[]>(() => loadChat(userId));
@@ -155,6 +158,17 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
   const dictationBaseRef = useRef('');
   const inFlightRef = useRef(false);
   const sendMessageRef = useRef<(text?: string) => Promise<void>>(async () => {});
+  // Última pergunta respondida pelo app: "e em outubro?" reaproveita ela sem chamar a IA.
+  const lastRouteRef = useRef<Route | null>(null);
+  // Destaques do mês calculados pelo app (sem IA): cada um vira uma pergunta com um toque.
+  const highlightsRef = useRef<{ universe: AssistantUniverse | null; list: OpeningHighlight[] }>({ universe: null, list: [] });
+  if (highlightsRef.current.universe !== universe) {
+    let list: OpeningHighlight[] = [];
+    try { list = locale === 'en' ? [] : buildOpeningHighlights(universe); } catch { list = []; }
+    highlightsRef.current = { universe, list };
+  }
+  const highlights = highlightsRef.current.list;
+
   const requestRef = useRef(0);
   const retryUntilRef = useRef(0);
   const wasActiveRef = useRef(isActive);
@@ -238,7 +252,7 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
 
   const saveKey = async () => { const k = apiKeyInput.trim(); if (!k.startsWith('gsk_')) return; setKeyLoading(true); try { await saveGroqKey(k); writeUserStorage(userId, STORAGE_KEY_GROQ_STATUS, 'true'); setShowKeySetup(false); setApiKeyInput(''); } catch (err) { setMessages((prev) => [...prev, { role: 'error', content: err instanceof Error ? err.message : t('googleErrorDescription') }]); } finally { setKeyLoading(false); } };
   const removeKey = async () => { setKeyLoading(true); try { await deleteGroqKey(); removeUserStorage(userId, STORAGE_KEY_GROQ_STATUS); setShowKeySetup(true); } catch (err) { setMessages((prev) => [...prev, { role: 'error', content: err instanceof Error ? err.message : t('googleErrorDescription') }]); } finally { setKeyLoading(false); } };
-  const clearChat = () => { requestRef.current += 1; inFlightRef.current = false; setLoading(false); setPending(null); quickPurchaseDraftRef.current = null; quickPurchaseMissingRef.current = null; setMessages([]); removeUserStorage(userId, STORAGE_KEY_CHAT); };
+  const clearChat = () => { requestRef.current += 1; inFlightRef.current = false; setLoading(false); setPending(null); quickPurchaseDraftRef.current = null; quickPurchaseMissingRef.current = null; lastRouteRef.current = null; setMessages([]); removeUserStorage(userId, STORAGE_KEY_CHAT); };
 
   const removePhoto = () => {
     imageRequestRef.current += 1;
@@ -510,7 +524,8 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
         try {
           const toolHistory = buildAssistantHistory(storedHistory)
             .filter((message): message is { role: 'user' | 'assistant'; content: string } => message.role === 'user' || message.role === 'assistant');
-          const outcome = await answerWithTools(universe, toolHistory, sendMeasured);
+          const outcome = await answerWithTools(universe, toolHistory, sendMeasured, undefined, { lastRoute: lastRouteRef.current });
+          lastRouteRef.current = outcome?.kind === 'answer' ? outcome.route ?? null : null;
           if (requestId !== requestRef.current) return;
           if (outcome?.kind === 'action') {
             // Pedido de mudança que escapou das palavras-chave: segue como ação, com confirmação.
@@ -754,6 +769,18 @@ export const ChatView: React.FC<Props> = ({ universe, userId, isActive = true, e
       <div className="theme-chat-messages" style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, paddingRight: 4, paddingBottom: 8 }}>
         {messages.length === 0 && !embedded && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 16 }}>
+            {highlights.length > 0 && (
+              <div className="chat-highlights" aria-label={locale === 'en' ? 'Highlights' : 'Destaques'}>
+                {highlights.map((item) => (
+                  <button type="button" key={item.titulo} className={`chat-highlight${item.tom === 'alerta' ? ' is-alert' : ''}`} disabled={loading || retrySeconds > 0} onClick={() => { void sendMessage(item.pergunta); }}>
+                    <span className="chat-highlight-title">{item.titulo}</span>
+                    <strong className="chat-highlight-value privacy-mask">{hideValues ? '••••' : item.valor}</strong>
+                    <span className="chat-highlight-text">{hideValues ? 'Toque para ver a análise' : item.texto}</span>
+                    <span className="chat-highlight-ask">{item.pergunta} →</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div style={{ textAlign: 'center', color: '#8b8b8b', fontSize: 12 }}>{t('askAboutSpending')}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
               {SUGGESTION_KEYS.map((key) => (<button type="button" className="theme-ai-suggestion" key={key} disabled={Boolean(attachment) || imageLoading || dictating || retrySeconds > 0} onClick={() => sendMessage(t(key))} title={t(key)} style={{ background: '#111', border: '1px solid #1e1e1e', borderRadius: 6, color: '#9a9a9a', cursor: 'pointer', padding: '7px 12px', fontSize: 12, minHeight: 40, transition: 'all 0.15s', textAlign: 'left' }}>{t(`${key}Short`)}</button>))}

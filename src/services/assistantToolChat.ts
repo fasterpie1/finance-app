@@ -1,5 +1,7 @@
 import type { AssistantUniverse } from './assistantContext';
 import { GroqRequestError } from './groq';
+import { buildRouteAnswer, findSuspiciousMonths, routeCalls, routeQuestion, type Route } from './assistantRouter';
+import { monthLabel } from './assistantContext';
 import {
   buildAnswerSystem, buildPlannerSystem, parsePlannerOutput, parseStructuredAnswer, runAssistantTools,
   serializeToolResults, type StructuredAnswer, type ToolResult, type AnswerBlock,
@@ -42,6 +44,13 @@ let wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, 
 export function setToolChatWait(fn: (ms: number) => Promise<void>) { wait = fn; }
 
 type Row = Record<string, unknown>;
+
+function suspiciousMonthNote(universe: AssistantUniverse, today: Date, months: string[]): AnswerBlock | null {
+  const hit = findSuspiciousMonths(universe, today).find((item) => months.includes(monthLabel(item.month)));
+  if (!hit) return null;
+  const name = monthLabel(hit.month).split(' ')[0].toLowerCase();
+  return { tipo: 'aviso', texto: `Atenção: ${name} tem bem menos compras do dia a dia que os outros meses (${universe.money(hit.cents / 100)} contra ${universe.money(hit.medianCents / 100)} num mês típico). Se faltou importar alguma fatura ou Pix, esse mês puxa a média para baixo.` };
+}
 
 const strip = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -159,7 +168,7 @@ function completeAnswer(answer: StructuredAnswer, results: ToolResult[], route: 
 }
 
 export type ToolChatOutcome =
-  | { kind: 'answer'; answer: StructuredAnswer }
+  | { kind: 'answer'; answer: StructuredAnswer; route?: Route }
   | { kind: 'text'; text: string }
   /** O pedido é de mudança: o chat segue pelo fluxo de ações, com confirmação. */
   | { kind: 'action' };
@@ -173,6 +182,7 @@ export async function answerWithTools(
   history: ToolChatMessage[],
   send: (request: Record<string, unknown>) => Promise<string>,
   today = new Date(),
+  options: { lastRoute?: Route | null } = {},
 ): Promise<ToolChatOutcome | null> {
   // O gpt-oss às vezes tenta chamar uma função nativa e a Groq recusa; uma nova tentativa costuma passar.
   const sendOnceMore = async (request: Record<string, unknown>) => {
@@ -188,6 +198,27 @@ export async function answerWithTools(
     }
   };
   const question = [...history].reverse().find((message) => message.role === 'user')?.content ?? '';
+  // 1º o roteador local: perguntas conhecidas (e continuações como "e em outubro?") saem do app,
+  // sem token nenhum. A IA só entra no que ele não reconhece.
+  const route = routeQuestion(question, universe, options.lastRoute);
+  if (route) {
+    const routeResults = runAssistantTools(routeCalls(route), universe, today);
+    const answer = ['economia', 'parte_mes', 'comida'].includes(route.intent)
+      ? buildDirectAnswer(routeResults, { analysis: route.intent === 'economia' || Boolean(route.economia), periods: route.intent === 'parte_mes', food: route.intent === 'comida' })
+      : buildRouteAnswer(route, routeResults, universe, today);
+    if (answer) {
+      // Médias de vários meses: avisa se algum deles parece ter fatura faltando.
+      if (['economia', 'parte_mes', 'comida'].includes(route.intent)) {
+        const used = routeResults.flatMap((result) => (result.ok ? ((result.data as Row)?.meses as string[] | undefined) ?? [] : []))
+          .map((label) => label.replace(/ \(.*\)$/, ''));
+        const base = routeResults.find((result) => result.name === 'onde_economizar' && result.ok)?.data as Row | undefined;
+        const fromBase = typeof base?.base === 'string' ? universe.months.filter((month) => (base.base as string).includes(monthLabel(month).split(' ')[0])).map((month) => monthLabel(month)) : [];
+        const note = suspiciousMonthNote(universe, today, [...used, ...fromBase]);
+        if (note) answer.blocks.splice(1, 0, note);
+      }
+      return { kind: 'answer', answer, route };
+    }
+  }
   // Análise / "onde economizar": as contas saem prontas do app (média dos meses fechados, melhor
   // mês, onde pesa, assinaturas); o modelo só redige.
   const analysis = /\b(analis|analise|an[aá]lise|economiz|cortar|reduzir|diagn[oó]st|onde (?:posso )?(?:gastar menos|melhorar))/i.test(question);

@@ -123,7 +123,7 @@ describe('formato das respostas', () => {
       '{"ferramentas":[{"nome":"resumo_mes","args":{"mes":"Novembro 2026"}}]}',
       '{"blocos":[{"tipo":"texto","texto":"Sim, a previsão cobre a meta."}]}',
     ];
-    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'vou bater a meta de novembro?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'dá pra bater o objetivo de novembro?' }], async (request) => { sent.push(request); return replies.shift()!; }, today);
     expect(outcome?.kind).toBe('answer');
     const answerSystem = String((sent[1].messages as Array<{ content: string }>)[0].content);
     expect(answerSystem.replace(/[\u00a0\u202f]/g, ' ')).toContain('"sobra_prevista_cobre_a_meta":true');
@@ -255,7 +255,7 @@ describe('análise e economia', () => {
     const mixed: BudgetMonth = { ...november, bills: [], creditCardInvoices: [invoice('mx', 'Novembro', [['MEU LANCHE', 5000, 'lazer'], ['PRESENTE DA ANA', 90000, 'lazer', 'THIRD_PARTY'], ['JANTAR A DOIS', 20000, 'lazer', 'SHARED']])] };
     const sent: Array<Record<string, unknown>> = [];
     let calls = 0;
-    const outcome = await answerWithTools({ ...universe, months: [october, mixed, december] }, [{ role: 'user', content: 'Quais foram minhas compras de lazer em novembro? Só as minhas, sem terceiros' }], async (request) => {
+    const outcome = await answerWithTools({ ...universe, months: [october, mixed, december] }, [{ role: 'user', content: 'Me passa as compras no cartão de novembro, só as minhas' }], async (request) => {
       calls += 1;
       if (calls <= 2) throw new GroqRequestError('Tool choice is none, but model called a tool', 'format');
       sent.push(request);

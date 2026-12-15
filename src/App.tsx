@@ -1748,7 +1748,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
         )}
 
         <div className={tab === 'chat' ? undefined : 'chat-offscreen'}>
-          <ChatView key={userId ?? 'local'} isActive={tab === 'chat' && !(quickEntryOpen && quickEntryMode === 'assistant')} quickPrompt={quickPrompt} onQuickPromptConsumed={clearQuickPrompt} universe={assistantUniverse} userId={userId} calendarActions={calendarAssistantActions} onCommand={handleAssistantCommand} />
+          <ChatView key={userId ?? 'local'} hideValues={hideValues} isActive={tab === 'chat' && !(quickEntryOpen && quickEntryMode === 'assistant')} quickPrompt={quickPrompt} onQuickPromptConsumed={clearQuickPrompt} universe={assistantUniverse} userId={userId} calendarActions={calendarAssistantActions} onCommand={handleAssistantCommand} />
         </div>
         {tab === 'cartao' && renderCardView(db.selectedMonthId, {})}
         {tab === 'cartao' && <InstallmentsOverview key={`installments:${db.selectedMonthId}`} month={db.selectedMonth} hideValues={hideValues} />}
