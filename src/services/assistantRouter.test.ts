@@ -75,6 +75,12 @@ describe('roteador local: cada pergunta vai para a consulta certa, sem IA', () =
     // Nome que é categoria continua sendo categoria.
     expect(route('Quanto gastei com Transporte?')).toEqual({ intent: 'lista', categoria: 'Transporte' });
   });
+  it('"alimentação na categoria lazer" é a comida lançada em Lazer, não o ranking de categorias', () => {
+    expect(route('Quanto já gastei com alimentação na categoria lazer esse mês até o momento?')).toEqual({ intent: 'comida', foco: 'lazer', mes: 'este mes' });
+    expect(route('Quanto de comida eu lancei em lazer?')).toEqual({ intent: 'comida', foco: 'lazer' });
+    expect(route('Quanto gastei na categoria transporte?')).toEqual({ intent: 'lista', categoria: 'Transporte' });
+    expect(route('Quais categorias mais pesaram?')).toEqual({ intent: 'categorias' });
+  });
   it('pedido de mudança nunca é respondido pelo roteador', () => {
     expect(route('Apaga a compra da padaria')).toBeNull();
     expect(route('Lança uma conta fixa de academia de R$ 99')).toBeNull();
@@ -154,6 +160,16 @@ describe('mês com dados faltando', () => {
   it('a continuação chega pelo chat sem chamar a IA', async () => {
     const outcome = await answerWithTools(universe, [{ role: 'user', content: 'E em setembro?' }], async () => { throw new Error('não deveria chamar a IA'); }, today, { lastRoute: { intent: 'comida', mes: 'outubro' } });
     expect(plain(outcome)).toContain('Em setembro, comida somou');
+  });
+});
+
+describe('comida lançada em Lazer', () => {
+  it('responde o valor, lista as compras e soma com Alimentação', async () => {
+    const outcome = await answerWithTools(universe, [{ role: 'user', content: 'Quanto já gastei com alimentação na categoria lazer esse mês até o momento?' }], async () => { throw new Error('não deveria chamar a IA'); }, today);
+    const text = plain(outcome);
+    expect(text).toContain('Em dezembro, até agora, a comida que você lançou em Lazer soma **R$ 120,00** da sua parte. Com a categoria Alimentação (R$ 300,00), sua comida dá R$ 420,00.');
+    expect(text).toContain('"IFD PIZZARIA","comida fora","R$ 120,00"');
+    expect(text).not.toContain('Por categoria');
   });
 });
 

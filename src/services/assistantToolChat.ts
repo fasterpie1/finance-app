@@ -69,7 +69,7 @@ export function localPlan(question: string, universe: AssistantUniverse): { call
   return { calls: [{ name: 'gastos_por_categoria', args: { ...(month ? { meses: [month] } : {}), ...(category ? { categorias: [category] } : {}) } }] };
 }
 
-export function buildDirectAnswer(results: ToolResult[], route: { analysis: boolean; periods: boolean; food?: boolean }): StructuredAnswer | null {
+export function buildDirectAnswer(results: ToolResult[], route: { analysis: boolean; periods: boolean; food?: boolean; foodFocus?: 'lazer' }): StructuredAnswer | null {
   const data = (name: string) => results.find((result) => result.name === name && result.ok)?.data as Row | undefined;
   const savings = data('onde_economizar');
   const parts = data('gastos_por_parte_do_mes');
@@ -81,6 +81,19 @@ export function buildDirectAnswer(results: ToolResult[], route: { analysis: bool
     const period = months.length === 1 ? `Em ${months[0]}` : `Somando ${months.join(', ')}`;
     const brl = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     const inLazer = v.comida_fora + v.mercado;
+    if (route.foodFocus === 'lazer') {
+      // Pergunta direta: quanto da comida está em Lazer, e quais compras são.
+      const items = (foodData.itens_comida_em_lazer as Array<{ data: string; mes: string; onde: string; tipo: string; sua_parte: string }>) ?? [];
+      const count = Number(foodData.itens_comida_em_lazer_total ?? items.length);
+      const partial = months.length === 1 && foodData.em_andamento === true;
+      blocks.push({ tipo: 'texto', texto: inLazer + v.bebidas > 0
+        ? `${period}${partial ? ', até agora' : ''}, a comida que você lançou em Lazer soma **${brl(inLazer)}** da sua parte${v.mercado > 0 ? ` (${brl(v.comida_fora)} de comida fora e ${brl(v.mercado)} de mercado)` : ''}.${v.bebidas > 0 ? ` Bares e bebidas, também em Lazer, somam mais ${brl(v.bebidas)}.` : ''} Com a categoria Alimentação (${brl(v.alimentacao)}), sua comida dá ${brl(v.comida_total)}.`
+        : `${period}, não achei comida nem bar entre os gastos de Lazer da sua parte. Em Alimentação foram ${brl(v.alimentacao)}.` });
+      if (items.length) blocks.push({ tipo: 'tabela', colunas: months.length > 1 ? ['Mês', 'Data', 'Onde', 'Tipo', 'Sua parte'] : ['Data', 'Onde', 'Tipo', 'Sua parte'], linhas: items.map((item) => [...(months.length > 1 ? [item.mes.split(' ')[0].toLowerCase()] : []), item.data, item.onde, item.tipo, item.sua_parte]) });
+      if (count > items.length) blocks.push({ tipo: 'texto', texto: `Mostrando as ${items.length} maiores de ${count}.` });
+      blocks.push({ tipo: 'aviso', texto: 'O app reconhece comida e bar pelo nome da compra; a categoria que você escolheu não muda. Só a sua parte entra.' });
+      return { blocks, suggestions: ['E no mês passado?', 'Quanto gasto com comida?'] };
+    }
     blocks.push({ tipo: 'texto', texto: `${period}, comida somou **${brl(v.comida_total)}** da sua parte: ${brl(v.alimentacao)} em Alimentação${inLazer > 0 ? ` e **${brl(inLazer)}** de comida que você lançou em Lazer` : ', sem comida lançada em Lazer'}.${v.bebidas > 0 ? ` Bares e bebidas, também em Lazer, foram ${brl(v.bebidas)}.` : ''}` });
     blocks.push({ tipo: 'barras', titulo: 'Para onde foi (sua parte)', itens: [
       { rotulo: 'Alimentação', valor: v.alimentacao, texto: brl(v.alimentacao) },
@@ -204,7 +217,7 @@ export async function answerWithTools(
   if (route) {
     const routeResults = runAssistantTools(routeCalls(route), universe, today);
     const answer = ['economia', 'parte_mes', 'comida'].includes(route.intent)
-      ? buildDirectAnswer(routeResults, { analysis: route.intent === 'economia' || Boolean(route.economia), periods: route.intent === 'parte_mes', food: route.intent === 'comida' })
+      ? buildDirectAnswer(routeResults, { analysis: route.intent === 'economia' || Boolean(route.economia), periods: route.intent === 'parte_mes', food: route.intent === 'comida', foodFocus: route.foco })
       : buildRouteAnswer(route, routeResults, universe, today);
     if (answer) {
       // Médias de vários meses: avisa se algum deles parece ter fatura faltando.

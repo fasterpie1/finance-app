@@ -376,6 +376,7 @@ export function foodBreakdown(universe: AssistantUniverse, months: BudgetMonth[]
   type Bucket = { cents: number[]; places: Map<string, { cents: number; count: number }> };
   const make = (): Bucket => ({ cents: months.map(() => 0), places: new Map() });
   const buckets = { alimentacao: make(), comida_fora: make(), bebidas: make(), mercado: make(), lazer_resto: make() };
+  const lazerFoodItems: Array<{ entry: SpendingEntry; kind: FoodKind; month: BudgetMonth }> = [];
   months.forEach((month, index) => {
     for (const entry of getSpendingEntries(month, chartSource(src), true)) {
       // Mesmo recorte das compras do dia a dia (sem parcelas e contas), para os números baterem.
@@ -388,6 +389,7 @@ export function foodBreakdown(universe: AssistantUniverse, months: BudgetMonth[]
       }
       if (!bucket) continue;
       bucket.cents[index] += entry.cents;
+      if (entry.category === 'lazer' && bucket !== buckets.lazer_resto) lazerFoodItems.push({ entry, kind: classifyFoodSpend(entry.merchant)!, month });
       const name = cleanName(entry.merchant);
       const place = bucket.places.get(name) ?? { cents: 0, count: 0 };
       place.cents += entry.cents;
@@ -414,6 +416,15 @@ export function foodBreakdown(universe: AssistantUniverse, months: BudgetMonth[]
       },
       onde_mais_come_fora: top(buckets.comida_fora),
       bares_que_mais_pesam: top(buckets.bebidas, 3),
+      // Cada comida/bar lançado em Lazer, do maior para o menor: responde "quais foram".
+      itens_comida_em_lazer: lazerFoodItems.sort((a, b) => b.entry.cents - a.entry.cents).slice(0, 15).map(({ entry, kind, month }) => ({
+        data: entry.date ? entry.date.slice(8, 10) + '/' + entry.date.slice(5, 7) : 'sem data',
+        mes: monthLabel(month),
+        onde: cleanName(entry.merchant),
+        tipo: kind === 'comida_fora' ? 'comida fora' : kind === 'bebidas' ? 'bar e bebida' : 'mercado',
+        sua_parte: money(universe, entry.cents),
+      })),
+      itens_comida_em_lazer_total: lazerFoodItems.length,
       valores_numero: {
         alimentacao: sum(buckets.alimentacao) / 100, comida_fora: sum(buckets.comida_fora) / 100, mercado: sum(buckets.mercado) / 100,
         bebidas: sum(buckets.bebidas) / 100, lazer_resto: sum(buckets.lazer_resto) / 100, comida_total: foodMonths.reduce((total, value) => total + value, 0) / 100,
@@ -540,7 +551,7 @@ export const ASSISTANT_TOOLS: Record<string, Tool> = {
         ? resolveMonths(universe, args, today)
         : resolveMonths(universe, { ultimos: 3, ...(calendar ? { ate: monthLabel(calendar) } : {}), ...args, excluir_atual: true }, today).filter((month) => getMonthStatus(month, today) === 'closed');
       if (months.length === 0) throw new Error('mês não cadastrado');
-      return foodBreakdown(universe, months, source(args.fonte)).data;
+      return { ...foodBreakdown(universe, months, source(args.fonte)).data, em_andamento: months.some((month) => getMonthStatus(month, today) === 'current') };
     },
   },
   gastos_por_parte_do_mes: {

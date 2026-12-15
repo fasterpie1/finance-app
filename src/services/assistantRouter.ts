@@ -20,6 +20,8 @@ export interface Route {
   categoria?: string;
   /** Nome da loja ou estabelecimento ("Mercado Livre", "Uber"). */
   busca?: string;
+  /** Pergunta sobre a comida lançada dentro do Lazer. */
+  foco?: 'lazer';
   /** "Onde economizar" junto com outra pergunta (ex.: parte do mês). */
   economia?: boolean;
 }
@@ -76,13 +78,17 @@ export function routeQuestion(question: string, universe: AssistantUniverse, las
   if (merchant && !merchantIsCategory && /\b(compr\w*|gast\w*|quanto|quais|cara|caro|vezes|pedi\w*|paguei)\b/.test(text) && !periods && !economia) return { intent: 'loja', busca: merchant, ...(mes ? { mes } : {}) };
   if (periods) return { intent: 'parte_mes', ...(mes ? { mes } : {}), ...(economia ? { economia: true } : {}) };
   if (economia) return { intent: 'economia' };
+  // "alimentação/comida na categoria lazer": é a comida lançada em Lazer, não o ranking de categorias.
+  const foodWord = /\b(alimenta\w*|comida\w*|comer|comi|refeic\w*|lanche\w*|restaurante\w*|pizza\w*|hamburguer\w*|ifood|delivery)\b/.test(text);
+  if (foodWord && /\blazer\b/.test(text)) return { intent: 'comida', foco: 'lazer', ...(mes ? { mes } : {}) };
   if (food) return { intent: 'comida', ...(mes ? { mes } : {}) };
   if (/\b(assinatura\w*|streaming|netflix|spotify|recorrent\w*)\b/.test(text)) return { intent: 'assinaturas', ...(mes ? { mes } : {}) };
   if (/\b(parcela\w*|parcelad\w*|parcelament\w*|financiament\w*|quanto falta)\b/.test(text)) return { intent: 'parcelas', ...(mes ? { mes } : {}) };
   if (/\b(contas? fixas?|contas do mes|vencimento\w*|vence\w*|boleto\w*)\b/.test(text)) return { intent: 'fixas', ...(mes ? { mes } : {}) };
   const list = /\b(quais|lista|liste|listar|mostr\w*|maiores compras|compras de|lancamentos|detalh\w*|o que (eu )?comprei)\b/.test(text);
   if (list && (categoria || /maiores compras|o que (eu )?comprei/.test(text))) return { intent: 'lista', ...(mes ? { mes } : {}), ...(categoria ? { categoria } : {}) };
-  if (/\b(onde (mais )?gast\w*|em que (mais )?gast\w*|com o que (mais )?gast\w*|categoria\w*|mais gastei|gastos por|para onde (foi|vai))\b/.test(text)) return { intent: 'categorias', ...(mes ? { mes } : {}) };
+  // "na categoria Lazer" pede uma categoria só; o ranking é para "onde mais gastei" / "por categoria".
+  if (/\b(onde (mais )?gast\w*|em que (mais )?gast\w*|com o que (mais )?gast\w*|mais gastei|gastos por|por categoria|quais categorias|para onde (foi|vai))\b/.test(text) || (!categoria && /\bcategoria\w*\b/.test(text))) return { intent: 'categorias', ...(mes ? { mes } : {}) };
   if (categoria && /\b(quanto|gastei|gasto|gastos)\b/.test(text)) return { intent: 'lista', ...(mes ? { mes } : {}), categoria };
   if (/\b(quanto (eu )?gast\w*|gastei quanto|total do mes|sobra\w*|sobrou|meta|vou conseguir|consigo guardar|como (esta|ta) (o )?mes|resumo|balanco)\b/.test(text)) return { intent: 'resumo', ...(mes ? { mes } : {}) };
 
