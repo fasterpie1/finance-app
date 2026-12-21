@@ -85,10 +85,11 @@ export function CategoryBudgetLimits({ month, hideValues = false, onSetLimit }: 
   return (
     <section className="spending-insights" aria-labelledby={`${id}-title`} style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 12, borderTop: '1px solid var(--spending-border)' }}>
       <div className="spending-heading">
-        <h3 id={`${id}-title`} className="spending-title">{text.title}</h3>
+        {/* A seção que envolve já mostra "Limites do mês": o título aqui fica só para leitor de tela. */}
+        <h3 id={`${id}-title`} className="spending-title sr-only">{text.title}</h3>
+        <p className="spending-note" style={{ margin: 0, flex: '1 1 auto' }}>{text.basis}</p>
         <button type="button" className="spending-button spending-action" onClick={() => begin()} aria-expanded={editor !== null} aria-controls={editor ? `${id}-form` : undefined}>{text.define}</button>
       </div>
-      <p className="spending-note">{text.basis}</p>
       {editor && (
         <form
           key={scope}

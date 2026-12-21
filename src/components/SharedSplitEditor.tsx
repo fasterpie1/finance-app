@@ -105,8 +105,10 @@ export function SharedSplitEditor({ totalCents, names, shares, splitMode = 'equa
     allocation !== undefined
     && isValidThirdPartyAllocation(totalCents, displayedNames, allocation.thirdPartyShares)
   );
+  // Antes de digitar qualquer nome não há erro a mostrar: o aviso vermelho aparecia ao abrir.
+  const anyNameTyped = displayedNames.some((personName) => personName.trim().length > 0);
   const inputError = !validNames
-    ? text.duplicate
+    ? anyNameTyped ? text.duplicate : ''
     : customMode && !validCustomAllocation
       ? totalCents <= 0 ? text.totalInvalid : unit === 'percent' ? text.percentInvalid : text.customInvalid
       : '';

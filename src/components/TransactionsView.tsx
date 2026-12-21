@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { BudgetMonth } from '../types';
 import { centsToAmount } from '../services/cardTransactions';
-import { getSpendingEntries, type SpendingEntry } from '../services/spendingInsights';
+import { getSpendingEntries, merchantInitial, type SpendingEntry } from '../services/spendingInsights';
 import { usePreferences } from '../i18n';
 
 type SourceFilter = 'all' | 'card' | 'account';
@@ -37,6 +37,8 @@ const copy = {
     add: 'Adicionar compra',
     installment: 'Parcela',
     noDate: 'Data não informada',
+    undatedHeading: 'Contas do mês e lançamentos sem data',
+    dueOn: (day: number) => `vence dia ${day}`,
     count: 'lançamento(s)',
     date: (value: string) => new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)),
     today: 'Hoje',
@@ -68,6 +70,8 @@ const copy = {
     add: 'Add purchase',
     installment: 'Installment',
     noDate: 'Date not provided',
+    undatedHeading: 'Monthly bills and undated items',
+    dueOn: (day: number) => `due on the ${day}`,
     count: 'transaction(s)',
     date: (value: string) => new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)),
     today: 'Today',
@@ -97,7 +101,7 @@ export function TransactionsView({ month, onAdd }: Props) {
     const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
     return { todayKey: localDateKey(today), yesterdayKey: localDateKey(yesterday) };
   });
-  const dayLabel = (date?: string) => !date ? text.noDate : date === todayKey ? text.today : date === yesterdayKey ? text.yesterday : text.dayHeading(date);
+  const dayLabel = (date?: string) => !date ? text.undatedHeading : date === todayKey ? text.today : date === yesterdayKey ? text.yesterday : text.dayHeading(date);
 
   return (
     <section className="transactions-view" aria-labelledby="transactions-title">
@@ -165,13 +169,13 @@ export function TransactionsView({ month, onAdd }: Props) {
               <ul className="transactions-list">
                 {group.entries.map((entry, index) => (
                 <li className="transactions-row" key={entry.id} style={{ animationDelay: `${Math.min(index, 10) * 30}ms` }}>
-                  <span className="transactions-category-mark" aria-hidden="true">{categoryLabel(entry.category ?? 'outros').slice(0, 1)}</span>
+                  <span className="transactions-category-mark" aria-hidden="true">{merchantInitial(entry.merchant)}</span>
                   <span className="transactions-row-main">
                     <strong>{entry.merchant}</strong>
                     <small>
                       {categoryLabel(entry.category ?? 'outros')}
                       {' · '}{entry.source === 'card' ? text.card : text.account}
-                      {' · '}{entry.date ? text.date(entry.date) : text.noDate}
+                      {' · '}{entry.date ? text.date(entry.date) : entry.dueDay ? text.dueOn(entry.dueDay) : text.noDate}
                       {entry.isInstallment && ` · ${text.installment}`}
                       {entry.owner === 'THIRD_PARTY' && ` · ${text.thirdPartyBy(entry.thirdPartyName)}`}
                       {entry.owner === 'UNCLASSIFIED' && ` · ${text.unclassifiedLabel}`}

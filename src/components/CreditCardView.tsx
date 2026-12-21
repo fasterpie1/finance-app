@@ -26,6 +26,7 @@ import { ReimbursementPanel } from './ReimbursementPanel';
 import { RecurringChargesNotice } from './RecurringChargesNotice';
 import type { MissingCharge, RecurringCharge } from '../services/recurringCharges';
 import { getMonthlyReimbursementBalances, getReimbursementBalancesAcrossMonths } from '../services/reimbursements';
+import { merchantInitial } from '../services/spendingInsights';
 import { SharedSplitEditor } from './SharedSplitEditor';
 
 interface Props {
@@ -511,7 +512,7 @@ function InvoiceTransactions({ invoices, selectedMonthName, selectedMonthYear, m
         <div key={transaction.id} className={`cc-transaction-row${openTransactionId === transaction.id ? ' is-open' : ''}`} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           {/* Mesmo círculo do Extrato, na cor da categoria. */}
           <span className="cc-tx-mark" aria-hidden="true" style={{ color: transaction.category ? categoryColor(transaction.category) : '#8b8b8b' }}>
-            {(transaction.category ? categoryLabel(transaction.category) : '?').slice(0, 1)}
+            {merchantInitial(transaction.merchant)}
           </span>
           <div style={{ flex: '1 1 0', minWidth: 0 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -924,7 +925,7 @@ export const CreditCardView: React.FC<Props> = ({
         </div>
           <div style={{ padding: '0 18px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ height: 1, background: '#1a1a1a', marginBottom: 4 }} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="cc-form-name-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div><label style={labelStyle}>{t('purchaseName')}</label><input style={fieldStyle} placeholder={t('purchaseNamePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} /></div>
               <div><label style={labelStyle}>{t('category')}</label><CategorySelect value={category} ariaLabel={t('category')} onChange={setCategory} style={fieldStyle} /></div>
             </div>
@@ -933,7 +934,7 @@ export const CreditCardView: React.FC<Props> = ({
                 const method = e.target.value as 'credito' | 'debito_pix';
                 setPaymentMethod(method);
                 if (method === 'debito_pix' && owner === 'THIRD_PARTY') setOwner('ME');
-              }}><option value="credito">{t('creditCard')}</option><option value="debito_pix">{t('debitPix')}</option></select></div>
+              }}><option value="credito">{locale === 'en' ? 'Credit' : 'Crédito'}</option><option value="debito_pix">{t('debitPix')}</option></select></div>
               {/* A compra declara em qual cartão cai; o cartão novo nasce aqui e fica nesta conta. */}
               {paymentMethod === 'credito' && (
                 <div><label style={labelStyle}>{t('card')}</label><CardSelect userId={userId} cards={paymentCards} value={cardId} onChange={setCardId} ariaLabel={t('selectCardAria')} style={fieldStyle} /></div>
@@ -960,7 +961,7 @@ export const CreditCardView: React.FC<Props> = ({
                 }}
               />
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, opacity: paymentMethod === 'debito_pix' ? 0.45 : 1 }}>
+            <div className="cc-form-amount-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, alignItems: 'end', opacity: paymentMethod === 'debito_pix' ? 0.45 : 1 }}>
               <div><label style={labelStyle}>{t('installmentAmount')}</label><input style={fieldStyle} inputMode="decimal" pattern="[0-9.,]*" placeholder="211,00" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,]/g, ''))} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} /></div>
               <div><label style={labelStyle}>{t('currentInstallment')}</label><input disabled={paymentMethod === 'debito_pix'} style={fieldStyle} inputMode="numeric" pattern="[0-9]*" value={paymentMethod === 'debito_pix' ? '1' : curInstallment} onChange={(e) => setCurInstallment(e.target.value.replace(/[^0-9]/g, ''))} /></div>
               <div><label style={labelStyle}>{t('totalInstallments')}</label><input disabled={paymentMethod === 'debito_pix'} style={fieldStyle} inputMode="numeric" pattern="[0-9]*" value={paymentMethod === 'debito_pix' ? '1' : totalInstallment} onChange={(e) => setTotalInstallment(e.target.value.replace(/[^0-9]/g, ''))} /></div>

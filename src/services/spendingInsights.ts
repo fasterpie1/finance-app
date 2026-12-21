@@ -9,6 +9,8 @@ export interface SpendingEntry {
   cents: number;
   source: Exclude<ChartSource, 'all'>;
   date?: string;
+  /** Conta sem data de compra: dia de vencimento, para mostrar "vence dia 5" no lugar de "sem data". */
+  dueDay?: number;
   isInstallment: boolean;
   isPurchase: boolean;
   owner?: ExpenseOwner;
@@ -63,6 +65,7 @@ export function getSpendingEntries(month: BudgetMonth, source: ChartSource = 'al
       cents,
       source: isOnCreditCardBill(bill) ? 'card' : 'account',
       date: parseExpenseDate(bill.purchaseDate ?? legacyDate, purchaseMonth, purchaseYear),
+      ...(bill.dueDay ? { dueDay: bill.dueDay } : {}),
       isInstallment: bill.type === 'parcela' || (bill.installmentTotal ?? 1) > 1,
       isPurchase: bill.type === 'variavel',
       ...(includeOwnerDetails ? {
@@ -148,4 +151,10 @@ export function getSmallPurchases(month: BudgetMonth, source: ChartSource = 'all
 export function getCategoryLimitState(spentCents: number, limitCents: number) {
   const ratio = spentCents / limitCents;
   return { ratio, remainingCents: limitCents - spentCents, status: ratio > 1 ? 'over' : ratio >= 0.8 ? 'near' : 'normal' } as const;
+}
+
+/** Inicial do nome da compra ("Sofá" → S), não da categoria. */
+export function merchantInitial(name: string): string {
+  const match = name.match(/[\p{L}\p{N}]/u);
+  return match ? match[0].toLocaleUpperCase('pt-BR') : '?';
 }

@@ -1270,7 +1270,8 @@ body[data-theme='light'] .daily-notification-item.is-overdue .daily-notification
 .income-sources-table-head,
 .income-source-row {
   display: grid;
-  grid-template-columns: 1fr minmax(92px, 108px) 34px;
+  /* Última coluna = botão remover (44px, alvo de toque): antes era 34px e o × saía da tela. */
+  grid-template-columns: minmax(0, 1fr) minmax(92px, 112px) 44px;
   gap: 8px;
   align-items: center;
 }
@@ -1285,7 +1286,7 @@ body[data-theme='light'] .daily-notification-item.is-overdue .daily-notification
 }
 
 .income-sources-table-head span:last-child {
-  width: 34px;
+  width: 44px;
 }
 
 .income-sources-list {

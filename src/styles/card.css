@@ -191,3 +191,15 @@ body[data-theme='light'] .chat-highlight.is-alert .chat-highlight-text { color: 
 /* "Entendi: …" no topo da resposta da IA */
 .ai-block-understood { margin: 0 0 6px; font-size: 11px; color: #8b8b8b; letter-spacing: 0.01em; }
 body[data-theme='light'] .ai-block-understood { color: #64748b; }
+
+/* Formulário de compra no celular: nome da compra inteiro (antes "Churrascaria Fo…") e a
+   categoria embaixo; valor e parcelas com a caixa alinhada mesmo quando o rótulo quebra. */
+@media (max-width: 520px) {
+  .cc-form-name-row { grid-template-columns: 1fr !important; }
+}
+.quick-entry-manual .cc-form-name-row { grid-template-columns: 1fr !important; }
+.cc-form-amount-row label { min-height: 2.4em; display: flex !important; align-items: flex-end; }
+
+/* Botão "Cartão?" da conta nova: no modo claro ficava preto com texto escuro. */
+body[data-theme='light'] .inline-add-card-toggle { background: #ffffff !important; border-color: #cbd5e1 !important; color: #475569 !important; }
+body[data-theme='light'] .inline-add-card-toggle[aria-pressed='true'] { background: #eff6ff !important; border-color: #93c5fd !important; color: #1d4ed8 !important; }

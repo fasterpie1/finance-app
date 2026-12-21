@@ -253,14 +253,16 @@ export const BillRow: React.FC<Props> = ({ bill, onTogglePaid, onSave, onDelete,
 
           {!isCardInstallment && (
             <>
-              <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>
+              {/* Sem "·" antes do vencimento: no celular ele ficava sozinho no começo ou no fim da linha. */}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
               {editField === 'dueDay' ? (
                 <input ref={inputRef} inputMode="numeric" pattern="[0-9]*" value={editStr} onChange={(e) => setEditStr(e.target.value.replace(/[^0-9]/g, ''))} onBlur={commit} onKeyDown={onKeyDown} style={{ ...editInputStyle, width: 48, fontSize: 11 }} />
               ) : (
                 <span role="button" tabIndex={0} onClick={() => startEdit('dueDay')} onKeyDown={openEditOnKey(() => startEdit('dueDay'))} style={{ fontSize: 10, color: '#8b8b8b', cursor: 'text' }}>
-                  {t('dueDate')} {bill.dueDay}
+                  {locale === 'en' ? `Due on the ${bill.dueDay}` : `vence dia ${bill.dueDay}`}
                 </span>
               )}
+              </span>
               {showDetails && <span className="theme-muted-text" style={{ fontSize: 10 }}>·</span>}
             </>
           )}

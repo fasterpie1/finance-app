@@ -93,6 +93,7 @@ export const InlineAddRow: React.FC<Props> = ({ monthName, onSave, onCancel, def
         <button
           type="button"
           aria-pressed={onCard}
+          className="inline-add-card-toggle"
           onClick={() => setOnCard((prev) => !prev)}
           title={onCard ? t('linkedToCardTitle') : t('linkToCardTitle')}
           style={{ ...fieldStyle, width: 'auto', padding: '6px 10px', fontSize: 12, fontWeight: 600, color: onCard ? '#60a5fa' : '#8b8b8b', background: onCard ? '#111520' : '#0e0e0e', borderColor: onCard ? '#1e2a3e' : '#222', cursor: 'pointer' }}

@@ -51,8 +51,10 @@ export const IncomeSourcesModal: React.FC<Props> = ({
   closeIcon,
 }) => {
   const [rows, setRows] = useState<IncomeSource[]>(() => seedSources(sources, income));
+  // Valor já salvo aparece formatado ("9.500,00"), não cru ("9500").
+  const asDraft = (amount: number) => (amount > 0 ? formatCurrency(amount).replace(/[^\d.,]/g, '') : '');
   const [draftAmounts, setDraftAmounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(rows.map((row) => [row.id, row.amount > 0 ? String(row.amount) : ''])),
+    Object.fromEntries(rows.map((row) => [row.id, asDraft(row.amount)])),
   );
   const commitAndClose = useCallback(() => {
     onSave(rows);
@@ -94,7 +96,7 @@ export const IncomeSourcesModal: React.FC<Props> = ({
       : rows.filter((row) => row.label.trim() || row.amount !== income);
     const nextRows = mergeMissingIncomeSources(currentRows, previousRows);
     setRows(nextRows);
-    setDraftAmounts(Object.fromEntries(nextRows.map((row) => [row.id, row.amount > 0 ? String(row.amount) : ''])));
+    setDraftAmounts(Object.fromEntries(nextRows.map((row) => [row.id, asDraft(row.amount)])));
   };
 
   const removeRow = (id: string) => {
