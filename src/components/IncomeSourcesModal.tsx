@@ -26,6 +26,8 @@ interface Props {
     description: string;
     source: string;
     amount: string;
+    payDay: string;
+    payDayHint: string;
     sourcePlaceholder: string;
     add: string;
     remove: string;
@@ -56,6 +58,9 @@ export const IncomeSourcesModal: React.FC<Props> = ({
   const [draftAmounts, setDraftAmounts] = useState<Record<string, string>>(() =>
     Object.fromEntries(rows.map((row) => [row.id, asDraft(row.amount)])),
   );
+  const [draftDays, setDraftDays] = useState<Record<string, string>>(() =>
+    Object.fromEntries(rows.map((row) => [row.id, row.payDay ? String(row.payDay) : ''])),
+  );
   const commitAndClose = useCallback(() => {
     onSave(rows);
     onClose();
@@ -79,6 +84,13 @@ export const IncomeSourcesModal: React.FC<Props> = ({
     setRows((prev) => prev.map((row) => (row.id === id ? { ...row, amount: parseAmount(sanitized) } : row)));
   };
 
+  const updatePayDay = (id: string, raw: string) => {
+    const digits = raw.replace(/[^0-9]/g, '').slice(0, 2);
+    const day = Number(digits);
+    setRows((prev) => prev.map((row) => (row.id === id ? { ...row, payDay: digits && day >= 1 && day <= 31 ? day : undefined } : row)));
+    setDraftDays((prev) => ({ ...prev, [id]: digits }));
+  };
+
   const addRow = () => {
     const id = newIncomeSourceId();
     setRows((prev) => [...prev, { id, label: '', amount: 0 }]);
@@ -97,6 +109,7 @@ export const IncomeSourcesModal: React.FC<Props> = ({
     const nextRows = mergeMissingIncomeSources(currentRows, previousRows);
     setRows(nextRows);
     setDraftAmounts(Object.fromEntries(nextRows.map((row) => [row.id, asDraft(row.amount)])));
+    setDraftDays(Object.fromEntries(nextRows.map((row) => [row.id, row.payDay ? String(row.payDay) : ''])));
   };
 
   const removeRow = (id: string) => {
@@ -139,6 +152,7 @@ export const IncomeSourcesModal: React.FC<Props> = ({
           <div className="income-sources-table-head" aria-hidden="true">
             <span>{labels.source}</span>
             <span>{labels.amount}</span>
+            <span style={{ textAlign: 'center' }}>{labels.payDay}</span>
             <span />
           </div>
           <ul className="income-sources-list">
@@ -162,6 +176,17 @@ export const IncomeSourcesModal: React.FC<Props> = ({
                   placeholder="0"
                   aria-label={`${labels.amount}${row.label ? ` — ${row.label}` : ''}`}
                 />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={2}
+                  value={draftDays[row.id] ?? ''}
+                  onChange={(event) => updatePayDay(row.id, event.target.value)}
+                  className="income-source-day"
+                  placeholder="--"
+                  aria-label={`${labels.payDay}${row.label ? ` — ${row.label}` : ''}`}
+                />
                 <button
                   type="button"
                   className="income-source-remove"
@@ -176,6 +201,7 @@ export const IncomeSourcesModal: React.FC<Props> = ({
             ))}
           </ul>
         </div>
+        <p className="income-sources-modal-intro" style={{ marginTop: 8, marginBottom: 0 }}>{labels.payDayHint}</p>
         {previousRows.length > 0 && (
           <button type="button" className="income-source-copy" onClick={copyPreviousSources}>
             {labels.copyPrevious}

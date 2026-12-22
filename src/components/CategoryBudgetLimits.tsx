@@ -3,7 +3,8 @@ import { usePreferences, type AppLocale } from '../i18n';
 import type { BudgetMonth, CategoryId } from '../types';
 import { centsToAmount } from '../services/cardTransactions';
 import { getCategoryChartData } from '../services/financeCharts';
-import { getCategoryLimitState } from '../services/spendingInsights';
+import { getCategoryLimitState, getLimitPace } from '../services/spendingInsights';
+import { getMonthIndex } from '../types';
 import { CategorySelect } from './CategorySelect';
 import './SpendingInsights.css';
 
@@ -33,6 +34,13 @@ const copy: Record<AppLocale, Record<string, string>> = {
     over: 'Ultrapassou o limite',
     progress: 'Uso do limite',
     hidden: 'Valor oculto',
+    paceOn: 'no ritmo',
+    paceAhead: 'acima do ritmo',
+    paceOver: 'passou do teto',
+    paceNote: 'O traço é onde o gasto "deveria" estar hoje para o limite durar o mês.',
+    perDay: 'por dia',
+    daysLeft: 'dias',
+    overBy: 'passou',
   },
   en: {
     title: 'Monthly limits',
@@ -53,6 +61,13 @@ const copy: Record<AppLocale, Record<string, string>> = {
     over: 'Over the limit',
     progress: 'Limit usage',
     hidden: 'Amount hidden',
+    paceOn: 'on pace',
+    paceAhead: 'ahead of pace',
+    paceOver: 'over the cap',
+    paceNote: 'The mark is where spending "should" be today for the limit to last the month.',
+    perDay: 'per day',
+    daysLeft: 'days',
+    overBy: 'over by',
   },
 };
 
@@ -76,6 +91,10 @@ export function CategoryBudgetLimits({ month, hideValues = false, onSetLimit }: 
   );
   const spentByCategory = new Map(getCategoryChartData(month.bills, month.creditCardInvoices, 'all').items.map((item) => [item.category, item.cents]));
   const money = (cents: number) => hideValues ? '••••' : formatMoney(centsToAmount(cents));
+  // O ritmo só faz sentido no mês que está correndo.
+  const now = new Date();
+  const isCurrentMonth = month.year === now.getFullYear() && getMonthIndex(month.name) === now.getMonth();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const begin = (category: CategoryId = '', limitCents?: number) => {
     const separator = locale === 'en' ? '.' : ',';
     const value = limitCents === undefined || hideValues ? '' : `${Math.floor(limitCents / 100)}${separator}${String(limitCents % 100).padStart(2, '0')}`;
@@ -136,6 +155,7 @@ export function CategoryBudgetLimits({ month, hideValues = false, onSetLimit }: 
           </div>
         </form>
       )}
+      {isCurrentMonth && limits.length > 0 && <p className="spending-note" style={{ margin: 0 }}>{text.paceNote}</p>}
       {limits.length === 0 ? <p className="spending-note">{text.empty}</p> : (
         <ul className="spending-change-list">
           {limits.map(([category, limitCents]) => {
@@ -144,11 +164,15 @@ export function CategoryBudgetLimits({ month, hideValues = false, onSetLimit }: 
             const percentage = Math.min(100, Math.max(0, state.ratio * 100));
             const color = state.status === 'over' ? 'var(--spending-negative)' : state.status === 'near' ? 'var(--spending-accent)' : categoryColor(category);
             const label = categoryLabel(category);
+            const pace = isCurrentMonth ? getLimitPace(spentCents, limitCents, now.getDate(), daysInMonth) : null;
+            const paceColor = pace?.status === 'over' ? 'var(--spending-negative)' : pace?.status === 'ahead' ? '#f59e0b' : '#10b981';
             return (
               <li key={category} className="spending-change" style={{ display: 'block' }}>
                 <div className="spending-heading">
                   <strong className="spending-entry-name">{label}</strong>
-                  <span className="spending-note" style={{ color }}>{text[state.status]}</span>
+                  {pace
+                    ? <span className={`limit-pace-badge is-${pace.status}`}>{pace.status === 'over' ? text.paceOver : pace.status === 'ahead' ? text.paceAhead : text.paceOn}</span>
+                    : <span className="spending-note" style={{ color }}>{text[state.status]}</span>}
                 </div>
                 <dl className="spending-change-values">
                   <div><dt>{text.spent}</dt><dd className="spending-money" aria-label={hideValues ? text.hidden : undefined}>{money(spentCents)}</dd></div>
@@ -156,9 +180,17 @@ export function CategoryBudgetLimits({ month, hideValues = false, onSetLimit }: 
                   <div><dt>{text.remaining}</dt><dd className="spending-money" aria-label={hideValues ? text.hidden : undefined}>{money(state.remainingCents)}</dd></div>
                 </dl>
                 {!hideValues && (
-                  <div role="progressbar" aria-label={`${text.progress} · ${label}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage} aria-valuetext={`${money(spentCents)} / ${money(limitCents)}`} style={{ height: 5, marginTop: 8, borderRadius: 4, background: 'var(--spending-border)', overflow: 'hidden' }}>
-                    <div style={{ width: `${percentage}%`, height: '100%', background: color }} />
+                  <div className={pace ? 'limit-pace-track' : undefined} role="progressbar" aria-label={`${text.progress} · ${label}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage} aria-valuetext={`${money(spentCents)} / ${money(limitCents)}`} style={pace ? undefined : { height: 5, marginTop: 8, borderRadius: 4, background: 'var(--spending-border)', overflow: 'hidden' }}>
+                    <div className={pace ? 'limit-pace-fill' : undefined} style={{ width: `${percentage}%`, height: '100%', background: pace ? paceColor : color }} />
+                    {pace && <span className="limit-pace-mark" aria-hidden="true" style={{ left: `calc(${(pace.paceRatio * 100).toFixed(1)}% - 1px)` }} />}
                   </div>
+                )}
+                {pace && (
+                  <p className="spending-note" style={{ margin: '6px 0 0' }}>
+                    {pace.status === 'over'
+                      ? `${text.overBy} ${money(spentCents - limitCents)}`
+                      : `${money(limitCents - spentCents)} · ${pace.daysLeft} ${text.daysLeft} · ${money(pace.perDayCents)} ${text.perDay}`}
+                  </p>
                 )}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                   <button type="button" className="spending-button" aria-label={`${text.edit} · ${label}`} onClick={() => begin(category, limitCents)}>{text.edit}</button>

@@ -11,6 +11,7 @@ import type { RecurringOccurrence } from '../services/recurringCharges';
 import { addReimbursementReceipt, removeReimbursementReceipt } from '../services/reimbursements';
 import { parseExpenseDate } from '../services/spendingInsights';
 import { getDefaultSelectedMonthId } from '../services/monthStatus';
+import { readVault, writeVault, type FinanceVault } from '../services/vault';
 
 const STORAGE_KEY = 'financa_months_v1';
 const SELECTED_KEY = 'financa_selected_v1';
@@ -799,6 +800,11 @@ export function useDashboard(userId: string | null = null) {
     [selectedMonthId]
   );
 
+  // ====== COFRE: caixinhas, guardados e CDBs (mesma cópia em todos os meses) ======
+  const updateVault = useCallback((change: (vault: FinanceVault) => FinanceVault) => {
+    setMonths((prev) => writeVault(prev, change(readVault(prev))));
+  }, []);
+
   const updateCreditCardDueDay = useCallback(
     (dueDay: number) => {
       setMonths((prev) => {
@@ -1353,6 +1359,8 @@ export function useDashboard(userId: string | null = null) {
     updateSavingsGoal,
     usePredictedSavingsGoal,
     updateSavedAmount,
+    vault: readVault(months),
+    updateVault,
     updateCreditCardDueDay,
     updateCreditCardCalendarEventId,
     clearCalendarEventIds,

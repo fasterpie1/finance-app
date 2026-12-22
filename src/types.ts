@@ -169,6 +169,8 @@ export interface IncomeSource {
   id: string;
   label: string;
   amount: number;
+  /** Dia do mês em que essa entrada cai (ex.: salário dia 5). Usado na previsão "Até o salário". */
+  payDay?: number;
 }
 
 export interface BudgetMonth {
@@ -191,6 +193,8 @@ export interface BudgetMonth {
   /** Lembrete do Google Agenda por cartão: chave é o id cadastrado, valor é o id do evento.
    *  O campo único acima continua sendo o lembrete da fatura sem cartão. */
   creditCardCalendarEventIds?: Record<string, string>;
+  /** Cópia do cofre (caixinhas, guardados e CDBs); a mesma em todos os meses, ver services/vault.ts. */
+  vault?: import('./services/vault').FinanceVault;
 }
 
 export const MONTH_NAMES = [

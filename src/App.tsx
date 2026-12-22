@@ -45,6 +45,11 @@ import { findCategoryId, planAssistantCommand, type AssistantCommand, type Assis
 import { type Bill, type BudgetMonth, MONTH_NAMES, getMonthIndex } from './types';
 import { amountToCents, centsToAmount, getBillPersonalAmountCents, getCardCharges, getCardTotalWithPendingBillsCents, splitAmountEqually } from './services/cardTransactions';
 import { safeSetItem } from './services/safeStorage';
+import { monthDepositsCents, reservedCents } from './services/vault';
+import { getSalaryForecast, isCurrentBudgetMonth } from './services/salaryForecast';
+import { SalaryForecastChip, SalaryForecastSheet } from './components/SalaryForecastSheet';
+import { VaultSheet, type VaultTab } from './components/VaultSheet';
+import { InvestSheet } from './components/InvestSheet';
 import { getAppUpdate, watchAppUpdate } from './services/appVersion';
 import { getMonthPaymentStatus, getPastMonthPaymentStatus } from './services/monthStatus';
 import { PreferencesProvider, usePreferences, type AppLocale, type DisplayCurrency } from './i18n';
@@ -335,6 +340,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const [quickPrompt, setQuickPrompt] = useState<string | null>(null);
   const statementImportRef = useRef<StatementImportPanelHandle>(null);
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
+  const [forecastOpen, setForecastOpen] = useState(false);
+  const [vaultTab, setVaultTab] = useState<VaultTab | null>(null);
+  const [investFor, setInvestFor] = useState<{ boxId?: string } | null>(null);
   // Cópia dos meses antes de limpar/excluir, para o "Desfazer" dos 10 segundos.
   const [monthUndo, setMonthUndo] = useState<{ text: string; snapshot: BudgetMonth[]; selectedId: string } | null>(null);
   const closeMonthUndo = useCallback(() => setMonthUndo(null), []);
@@ -710,6 +718,15 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const accumulatedSaved = db.months
     .filter((month) => month.year < db.selectedMonth.year || (month.year === db.selectedMonth.year && getMonthIndex(month.name) <= getMonthIndex(db.selectedMonth.name)))
     .reduce((total, month) => total + (month.savedAmount ?? 0), 0);
+  // Pode gastar = sobra − reserva. A reserva é a Meta financeira ou o que foi guardado nas caixinhas
+  // neste mês, o maior dos dois (o mesmo dinheiro não sai duas vezes).
+  const monthBoxDepositsCents = monthDepositsCents(db.vault, db.selectedMonth.id);
+  const manualGoalCents = savingsGoalIsManual ? amountToCents(savingsGoal) : 0;
+  const heroReservedCents = reservedCents(manualGoalCents, monthBoxDepositsCents);
+  const reservedFromBoxes = monthBoxDepositsCents > manualGoalCents;
+  const salaryForecast = isCurrentBudgetMonth(db.selectedMonth)
+    ? getSalaryForecast(db.months, db.selectedMonth, amountToCents(db.remaining), heroReservedCents)
+    : null;
   const monthlySavingsPct = savingsGoal > 0 ? Math.min(Math.round((savedAmount / savingsGoal) * 100), 100) : 0;
   // Meta atingida: o card do valor guardado vira metal; os brilhos aparecem só no momento em que a meta é batida.
   const goalReached = savingsGoal > 0 && savedAmount >= savingsGoal && !hideValues;
@@ -1310,7 +1327,14 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
               onSelect: () => { setQuickEntryMode('invoice'); setQuickEntrySuccess(null); setQuickEntryBatch(null); setQuickPrompt(null); setQuickEntryOpen(true); },
             },
             {
-              // 3) Pedir à IA: lançar falando ("gastei 40 no mercado"), apagar, cadastrar conta, analisar.
+              // 3) Investir: registra um CDB (o app não movimenta dinheiro) e abre o acompanhamento.
+              id: 'invest',
+              label: locale === 'en' ? 'Invest' : 'Investir',
+              icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 17l6-6 4 4 8-8" /><path d="M14 7h7v7" /></svg>,
+              onSelect: () => setInvestFor({}),
+            },
+            {
+              // 4) Pedir à IA: lançar falando ("gastei 40 no mercado"), apagar, cadastrar conta, analisar.
               id: 'assistant',
               label: locale === 'en' ? 'Ask AI' : 'Pedir à IA',
               icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg>,
@@ -1469,12 +1493,49 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             description: t('incomeSourcesDescription'),
             source: t('incomeSourceLabel'),
             amount: t('amount'),
+            payDay: locale === 'en' ? 'Day' : 'Dia',
+            payDayHint: locale === 'en' ? 'Day: when this income arrives (e.g. salary on the 5th). Used by "Until payday". Empty = 5th business day.' : 'Dia: quando essa entrada cai (ex.: salário dia 5). É usado na previsão "Até o salário". Vazio = 5º dia útil.',
             sourcePlaceholder: t('incomeSourcePlaceholder'),
             add: t('addIncomeSource'),
             remove: t('removeIncomeSource'),
             total: t('incomeSourcesTotal'),
             close: t('saveIncomeSources'),
             copyPrevious: t('copyPreviousIncome'),
+          }}
+        />
+      )}
+
+      {forecastOpen && salaryForecast && (
+        <SalaryForecastSheet
+          forecast={salaryForecast}
+          hideValues={hideValues}
+          onClose={() => setForecastOpen(false)}
+          onEditIncome={() => { setForecastOpen(false); setIncomeModalOpen(true); }}
+        />
+      )}
+      {vaultTab && !investFor && (
+        <VaultSheet
+          tab={vaultTab}
+          onTabChange={setVaultTab}
+          vault={db.vault}
+          month={db.selectedMonth}
+          remainingCents={amountToCents(db.remaining)}
+          hideValues={hideValues}
+          onChange={db.updateVault}
+          onInvest={(boxId) => setInvestFor({ boxId })}
+          onClose={() => setVaultTab(null)}
+        />
+      )}
+      {investFor && (
+        <InvestSheet
+          vault={db.vault}
+          presetBoxId={investFor.boxId}
+          hideValues={hideValues}
+          onClose={() => setInvestFor(null)}
+          onSave={(investment) => {
+            db.updateVault((vault) => ({ ...vault, investments: [...vault.investments, investment] }));
+            setInvestFor(null);
+            setVaultTab('investimentos');
           }}
         />
       )}
@@ -1585,7 +1646,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
             <div className="dashboard-top">
             <MonthlyLimitHero
               predictedRemainderCents={amountToCents(db.remaining)}
-              savingsGoalCents={savingsGoalIsManual ? amountToCents(savingsGoal) : 0}
+              savingsGoalCents={heroReservedCents}
+              goalLabel={reservedFromBoxes ? (locale === 'en' ? 'Saved in goals' : 'Guardado nas metas') : undefined}
+              forecast={salaryForecast ? <SalaryForecastChip forecast={salaryForecast} hideValues={hideValues} onOpen={() => setForecastOpen(true)} /> : undefined}
               paidBillCount={paidCount}
               totalBillCount={totalCount}
               hasCardItems={hasCardItems}
@@ -1610,7 +1673,9 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                   hidden={hideValues}
                 />
                 <SummaryCard title={t('totalPaid')} value={formatCurrency(db.totalPaid)} accent="green" subtitle={`${paidCount} ${t('of')} ${totalCount}`} valueColor="#10b981" hidden={hideValues} />
-                <SummaryCard title={db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} value={formatCurrency(Math.abs(db.remaining))} accent={db.remaining >= 0 ? 'yellow' : 'red'} subtitle={t('incomeLessBills')} valueColor={db.remaining >= 0 ? '#f59e0b' : '#ef4444'} hidden={hideValues} />
+                <div role="button" tabIndex={0} className="sobra-tile-button" aria-label={`${db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} · ${locale === 'en' ? 'Save in goals' : 'Guardar nas metas'}`} onClick={() => setVaultTab('metas')} onKeyDown={(event) => activateOnKey(event, () => setVaultTab('metas'))} style={{ cursor: 'pointer' }}>
+                  <SummaryCard title={db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} value={formatCurrency(Math.abs(db.remaining))} accent={db.remaining >= 0 ? 'yellow' : 'red'} subtitle={locale === 'en' ? 'Save in goals ›' : 'Guardar nas metas ›'} valueColor={db.remaining >= 0 ? '#f59e0b' : '#ef4444'} hidden={hideValues} />
+                </div>
                 </div>
               )}
             />

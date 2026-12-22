@@ -28,6 +28,7 @@ import type { MissingCharge, RecurringCharge } from '../services/recurringCharge
 import { getMonthlyReimbursementBalances, getReimbursementBalancesAcrossMonths } from '../services/reimbursements';
 import { merchantInitial } from '../services/spendingInsights';
 import { SharedSplitEditor } from './SharedSplitEditor';
+import { simulatePurchase } from '../services/purchaseSimulation';
 
 interface Props {
   /** Pedido de fora para abrir uma seção (ex.: formulário de compra manual pelo botão +). */
@@ -724,6 +725,7 @@ export const CreditCardView: React.FC<Props> = ({
     const isCurrentMonth = selectedMonthYear === today.getFullYear() && getMonthIndex(selectedMonthName) === today.getMonth();
     return isCurrentMonth ? String(today.getDate()) : '';
   });
+  const [simulateOnly, setSimulateOnly] = useState(false);
   const [curInstallment, setCurInstallment] = useState('1');
   const [totalInstallment, setTotalInstallment] = useState('1');
   const [lastLaunched, setLastLaunched] = useState('');
@@ -915,6 +917,27 @@ export const CreditCardView: React.FC<Props> = ({
     { key: 'importar', label: locale === 'en' ? 'Import statement or Pix' : 'Importar fatura ou Pix' },
   ];
 
+  // "Só simular": quanto sobra em cada mês em que a compra cai, sem lançar nada. Conta a minha parte.
+  const simAmountCents = Math.round(parseAmount(amount || '0') * 100);
+  const simPersonalCents = (() => {
+    if (simAmountCents <= 0) return 0;
+    const purchaseOwner = paymentMethod === 'debito_pix' && owner === 'THIRD_PARTY' ? 'ME' : owner;
+    if (purchaseOwner === 'THIRD_PARTY') return 0;
+    if (purchaseOwner === 'SHARED') {
+      const people = sharedPeople.filter((person) => person.trim());
+      if (people.length === 0) return simAmountCents;
+      const allocation = sharedSplitMode === 'custom' && sharedShares
+        ? splitAmountByShares(simAmountCents, people, sharedShares.map((share) => share.amountCents))
+        : splitAmountEqually(simAmountCents, people);
+      return allocation?.personalAmountCents ?? simAmountCents;
+    }
+    return simAmountCents;
+  })();
+  const simMonths = simulateOnly && simAmountCents > 0
+    ? simulatePurchase(allMonths, paymentMethod === 'debito_pix' ? [{ name: selectedMonthName, year: selectedMonthYear }] : affected, simPersonalCents)
+    : [];
+  const simFreeMonth = paymentMethod === 'credito' && affected.length > 0 ? affected[affected.length - 1] : null;
+
   // O formulário de compra manual: na aba Cartão e, sozinho, na janela "Compra manual" do botão +.
   const manualForm = (
     <>
@@ -925,6 +948,10 @@ export const CreditCardView: React.FC<Props> = ({
         </div>
           <div style={{ padding: '0 18px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ height: 1, background: '#1a1a1a', marginBottom: 4 }} />
+            <div className="cc-sim-toggle" role="group" aria-label={locale === 'en' ? 'Launch or simulate' : 'Lançar ou só simular'}>
+              <button type="button" className={!simulateOnly ? 'is-on' : ''} aria-pressed={!simulateOnly} onClick={() => setSimulateOnly(false)}>{locale === 'en' ? 'Launch' : 'Lançar'}</button>
+              <button type="button" className={simulateOnly ? 'is-on' : ''} aria-pressed={simulateOnly} onClick={() => setSimulateOnly(true)}>{locale === 'en' ? 'Just simulate' : 'Só simular'}</button>
+            </div>
             <div className="cc-form-name-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div><label style={labelStyle}>{t('purchaseName')}</label><input style={fieldStyle} placeholder={t('purchaseNamePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleAdd()} /></div>
               <div><label style={labelStyle}>{t('category')}</label><CategorySelect value={category} ariaLabel={t('category')} onChange={setCategory} style={fieldStyle} /></div>
@@ -988,8 +1015,31 @@ export const CreditCardView: React.FC<Props> = ({
               </div>
             )}
 
+            {simulateOnly && (
+              <div className="cc-sim-result" role="status">
+                <h4>{locale === 'en' ? 'Simulation · nothing was launched' : 'Só simulação · nada foi lançado'}</h4>
+                {simMonths.length === 0 ? (
+                  <div style={{ fontSize: 12, color: '#8b8b8b' }}>{locale === 'en' ? 'Enter the amount to see the effect on each month.' : 'Informe o valor para ver o efeito na sobra de cada mês.'}</div>
+                ) : (
+                  <>
+                    <div style={{ fontSize: 12, color: '#8b8b8b' }}>{locale === 'en' ? 'Predicted remainder: now → with this purchase' : 'Sobra prevista: hoje → com esta compra'}</div>
+                    {simMonths.slice(0, 4).map((m) => (
+                      <div key={`${m.name}-${m.year}`} className="cc-sim-row">
+                        <span>{formatMonthShort(m.name, m.year)}{m.projected ? ' *' : ''}</span>
+                        <span>{hideValues ? '••••' : formatMoney(centsToAmount(m.beforeCents))} → <b style={{ color: m.afterCents < 0 ? '#f87171' : '#fbbf24' }}>{hideValues ? '••••' : formatMoney(centsToAmount(m.afterCents))}</b></span>
+                      </div>
+                    ))}
+                    {simMonths.length > 4 && <div style={{ fontSize: 11, color: '#8b8b8b' }}>+ {simMonths.length - 4} {locale === 'en' ? 'more months with the same installment' : 'meses com a mesma parcela'}</div>}
+                    {simMonths.some((m) => m.afterCents < 0) && <div style={{ fontSize: 12, color: '#f87171' }}>{locale === 'en' ? 'Some month would end in the red.' : 'Algum mês fecharia no vermelho.'}</div>}
+                    {simFreeMonth && simMonths.length > 1 && <div style={{ fontSize: 12, color: '#8b8b8b' }}>{locale === 'en' ? 'Last installment in' : 'Última parcela em'} {formatMonthShort(simFreeMonth.name, simFreeMonth.year)}.</div>}
+                    {simMonths.some((m) => m.projected) && <div style={{ fontSize: 11, color: '#8b8b8b' }}>* {locale === 'en' ? 'month not created yet: projected from fixed bills and installments.' : 'mês ainda não criado: projeção pelas contas fixas e parcelas.'}</div>}
+                  </>
+                )}
+              </div>
+            )}
+
             <button type="button" onClick={handleAdd} disabled={!name.trim() || !amount} className="cc-submit" style={{ background: name.trim() && amount ? '#3b82f6' : '#151520', border: 'none', borderRadius: 6, color: name.trim() && amount ? '#fff' : '#3a4a5a', cursor: name.trim() && amount ? 'pointer' : 'not-allowed', padding: '10px 20px', fontSize: 13, fontWeight: 600, alignSelf: 'flex-start', transition: 'all 0.15s' }}>
-              {affected.length > 1 ? t('launchMultiMonth', { count: affected.length }) : t('launchSingleMonth')}
+              {simulateOnly ? (locale === 'en' ? 'Launch it for real' : 'Lançar de verdade') : affected.length > 1 ? t('launchMultiMonth', { count: affected.length }) : t('launchSingleMonth')}
             </button>
 
             {lastLaunched && (

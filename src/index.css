@@ -1276,8 +1276,8 @@ body[data-theme='light'] .daily-notification-item.is-overdue .daily-notification
 .income-source-row {
   display: grid;
   /* Última coluna = botão remover (44px, alvo de toque): antes era 34px e o × saía da tela. */
-  grid-template-columns: minmax(0, 1fr) minmax(92px, 112px) 44px;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(86px, 108px) 48px 44px;
+  gap: 6px;
   align-items: center;
 }
 
@@ -1308,7 +1308,8 @@ body[data-theme='light'] .daily-notification-item.is-overdue .daily-notification
 }
 
 .income-source-input,
-.income-source-amount {
+.income-source-amount,
+.income-source-day {
   width: 100%;
   box-sizing: border-box;
   background: #0e0e0e;
@@ -1320,6 +1321,12 @@ body[data-theme='light'] .daily-notification-item.is-overdue .daily-notification
   font-family: inherit;
   outline: none;
   min-width: 0;
+}
+
+.income-source-day {
+  text-align: center;
+  padding: 8px 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .income-source-amount {

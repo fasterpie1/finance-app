@@ -1,4 +1,5 @@
 import type { BudgetMonth } from '../types';
+import { monthDepositsCents, readVault } from './vault';
 import { centsToAmount, getBillPersonalAmountCents, getBillThirdPartyShares, getCardCharges, getMonthPlannedCents, isOnCreditCardBill } from './cardTransactions';
 import { monthLabel, resolveMonthRef, type AssistantUniverse } from './assistantContext';
 import { describeMonthStatus, findRepeatedCharges, getMonthStatus } from './assistantInsights';
@@ -131,6 +132,8 @@ function monthSummary(universe: AssistantUniverse, month: BudgetMonth, today: Da
     cartao: { fatura_bruta: money(universe, charges.totalCents), minha_parte: money(universe, charges.personalCents), de_terceiros: money(universe, charges.thirdPartyCents) },
     gasto_total_minha_parte: money(universe, spendingCents),
     sobra_prevista: money(universe, leftoverCents),
+    // Guardado nas caixinhas com dinheiro deste mês: sai do "Pode gastar" (vale o maior entre isso e a meta).
+    guardado_nas_metas_neste_mes: money(universe, monthDepositsCents(readVault(universe.months), month.id)),
     meta_de_guardar: goalCents > 0 ? {
       meta: money(universe, goalCents),
       ja_guardado: money(universe, savedCents),

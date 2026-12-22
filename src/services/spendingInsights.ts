@@ -153,6 +153,26 @@ export function getCategoryLimitState(spentCents: number, limitCents: number) {
   return { ratio, remainingCents: limitCents - spentCents, status: ratio > 1 ? 'over' : ratio >= 0.8 ? 'near' : 'normal' } as const;
 }
 
+/**
+ * Ritmo de um limite no mês corrente: quanto "deveria" ter sido gasto até hoje se o limite fosse
+ * usado por igual em todos os dias. Acima disso (com 10% de folga) o mês está adiantado.
+ */
+export function getLimitPace(spentCents: number, limitCents: number, day: number, daysInMonth: number) {
+  const safeDays = Math.max(1, daysInMonth);
+  const today = Math.min(Math.max(1, day), safeDays);
+  const expectedCents = Math.round((limitCents * today) / safeDays);
+  const daysLeft = safeDays - today + 1;
+  const leftCents = limitCents - spentCents;
+  const status = spentCents > limitCents ? 'over' : spentCents > expectedCents * 1.1 ? 'ahead' : 'on';
+  return {
+    expectedCents,
+    paceRatio: today / safeDays,
+    daysLeft,
+    perDayCents: leftCents > 0 ? Math.floor(leftCents / daysLeft) : 0,
+    status,
+  } as const;
+}
+
 /** Inicial do nome da compra ("Sofá" → S), não da categoria. */
 export function merchantInitial(name: string): string {
   const match = name.match(/[\p{L}\p{N}]/u);

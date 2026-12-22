@@ -5,6 +5,7 @@ import './styles/ios-top-blur.css'
 import './styles/motion.css'
 import './styles/card.css'
 import './styles/desktop.css'
+import './styles/vault.css'
 import App from './App.tsx'
 import { nudgeIosTopBlur } from './services/iosTopBlur'
 

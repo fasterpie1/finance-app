@@ -19,18 +19,21 @@ interface Props {
 }
 
 // Posições das ações em leque acima do botão (px, relativas ao centro do "+").
+// Quatro ações em arco: Compra manual, Fatura ou Pix, Investir e Pedir à IA.
 const SPREAD = [
-  { x: -92, y: -90 },
-  { x: 0, y: -140 },
-  { x: 92, y: -90 },
+  { x: -124, y: -92 },
+  { x: -46, y: -158 },
+  { x: 46, y: -158 },
+  { x: 124, y: -92 },
 ];
 const COMPACT_SPREAD = [
-  { x: -100, y: -112 },
-  { x: 0, y: -136 },
-  { x: 100, y: -112 },
+  { x: -132, y: -96 },
+  { x: -48, y: -136 },
+  { x: 48, y: -136 },
+  { x: 132, y: -96 },
 ];
 
-const GROUP_W = 280;
+const GROUP_W = 340;
 const GROUP_H = 230;
 const FAB = 60;
 const ACTION = 56;

@@ -18,6 +18,10 @@ interface Props {
   pendingCents?: number;
   /** Números que formam o "Pode gastar" (entrada, contas, pago, sobra). Ficam recolhíveis dentro do card. */
   details?: ReactNode;
+  /** Nome do que foi reservado quando não é a Meta financeira (ex.: "Guardado nas metas"). */
+  goalLabel?: string;
+  /** Linha "Até o salário"; quando existe, ocupa o lugar da "Sobra prevista" (que continua em "De onde vem"). */
+  forecast?: ReactNode;
 }
 
 const DETAILS_KEY = 'financa_hero_details_open_v1';
@@ -106,6 +110,8 @@ export function MonthlyLimitHero({
   hideValues = false,
   pendingCents = 0,
   details,
+  goalLabel,
+  forecast,
 }: Props) {
   const { formatMoney, locale } = usePreferences();
   const text = copy[locale];
@@ -175,12 +181,14 @@ export function MonthlyLimitHero({
           <div className="monthly-limit-amount privacy-mask" aria-label={hideValues ? text.privacy : undefined} style={{ color: hideValues ? 'var(--privacy-mask)' : state.text }}>
             {hideValues ? maskedMoney : <RollingNumber rollOnMount value={formatMoney(centsToAmount(summary.availableCents))} />}
           </div>
-          <div className="monthly-limit-context">
-            {text.predicted}: {hideValues ? maskedMoney : formatMoney(centsToAmount(summary.predictedRemainderCents))}
-          </div>
+          {forecast ? <div className="monthly-limit-context">{forecast}</div> : (
+            <div className="monthly-limit-context">
+              {text.predicted}: {hideValues ? maskedMoney : formatMoney(centsToAmount(summary.predictedRemainderCents))}
+            </div>
+          )}
           <div className="monthly-limit-context">
             {summary.savingsGoalCents > 0
-              ? `${text.goal}: ${hideValues ? maskedMoney : formatMoney(centsToAmount(summary.savingsGoalCents))}`
+              ? `${goalLabel ?? text.goal}: ${hideValues ? maskedMoney : formatMoney(centsToAmount(summary.savingsGoalCents))}`
               : text.noGoal}
           </div>
         </div>
