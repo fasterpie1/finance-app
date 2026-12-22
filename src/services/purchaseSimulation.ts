@@ -21,11 +21,13 @@ function monthKey(name: string, year: number): number {
  */
 export function projectedRemainingCents(months: BudgetMonth[], name: string, year: number): { cents: number; projected: boolean } {
   const target = monthKey(name, year);
-  const existing = months.find((m) => monthKey(m.name, m.year) === target);
+  // Mês criado mas vazio (sem entrada e sem contas) ainda não diz nada: vale a projeção.
+  const filled = months.filter((m) => m.income > 0 || m.bills.length > 0);
+  const existing = filled.find((m) => monthKey(m.name, m.year) === target);
   if (existing) {
     return { cents: Math.round(existing.income * 100) - getMonthPlannedCents(existing.bills, existing.creditCardInvoices ?? []), projected: false };
   }
-  const base = [...months]
+  const base = [...filled]
     .filter((m) => monthKey(m.name, m.year) < target)
     .sort((a, b) => monthKey(b.name, b.year) - monthKey(a.name, a.year))[0];
   if (!base) return { cents: 0, projected: true };

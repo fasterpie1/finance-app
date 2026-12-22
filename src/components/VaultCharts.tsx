@@ -11,9 +11,11 @@ export function StackedGrowthChart({ layers, labels, height = 132, ariaLabel }: 
   if (n < 2) return null;
   const width = 330;
   const totals = Array.from({ length: n }, (_, i) => layers.reduce((sum, layer) => sum + (layer.values[i] ?? 0), 0));
-  const max = Math.max(...totals, 1) * 1.04;
+  // Eixo começa perto do valor de hoje, não no zero: senão o rendimento some numa linha reta.
+  const max = Math.max(...totals, 1) * 1.01;
+  const floor = Math.max(0, Math.min(...totals) * 0.96);
   const x = (i: number) => 6 + (i * (width - 12)) / (n - 1);
-  const y = (v: number) => 6 + (height - 26) * (1 - v / max);
+  const y = (v: number) => 6 + (height - 26) * (1 - Math.max(0, v - floor) / Math.max(1, max - floor));
   // Base de cada camada = soma das camadas de baixo, calculada antes (sem reatribuir no map).
   const bases = layers.map((_, li) => Array.from({ length: n }, (_, i) => layers.slice(0, li).reduce((sum, layer) => sum + (layer.values[i] ?? 0), 0)));
   const paths = layers.map((layer, li) => {

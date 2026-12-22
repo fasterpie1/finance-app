@@ -103,7 +103,13 @@ export function InvestSheet({ vault, presetBoxId, hideValues, onSave, onClose }:
 
         <label className="vault-field">
           <span>{en ? 'From which goal' : 'De qual meta'}</span>
-          <select className="vault-input" value={boxId} onChange={(e) => { setBoxId(e.target.value); setError(''); }}>
+          <select className="vault-input" value={boxId} onChange={(e) => {
+            const next = e.target.value;
+            setBoxId(next);
+            setError('');
+            // Escolher a meta já sugere o que nela ainda não foi investido.
+            if (next && !amount) { const free = freeIn(next); if (free > 0) setAmount(centsToAmount(free).toFixed(2).replace('.', ',')); }
+          }}>
             <option value="">{en ? 'No goal' : 'Sem meta'}</option>
             {boxes.map((b) => <option key={b.id} value={b.id}>{b.name} · {money(freeIn(b.id))} {en ? 'free' : 'livres'}</option>)}
           </select>

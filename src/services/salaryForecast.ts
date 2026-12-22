@@ -67,7 +67,7 @@ function nextLabel(bill: Bill): string {
  * vencimento), tira o que foi guardado e as contas do mês seguinte que vencem antes do dia do salário.
  * O menor valor no caminho é o quanto dá para gastar sem ficar no vermelho até o dinheiro entrar.
  */
-export function getSalaryForecast(months: BudgetMonth[], month: BudgetMonth, remainingCents: number, reserved: number): SalaryForecast {
+export function getSalaryForecast(months: BudgetMonth[], month: BudgetMonth, remainingCents: number, reserved: number, cardDueDays: number[] = []): SalaryForecast {
   const idx = getMonthIndex(month.name);
   const payMonthIndex = (idx + 1) % 12;
   const payYear = idx === 11 ? month.year + 1 : month.year;
@@ -83,6 +83,9 @@ export function getSalaryForecast(months: BudgetMonth[], month: BudgetMonth, rem
   const payDay = payDayIsDefault ? nthBusinessDay(payYear, payMonthIndex, 5) : clampDay(Math.min(...days), payYear, payMonthIndex);
   const salaryCents = Math.round(((nextMonth && nextMonth.income > 0 ? nextMonth.income : month.income) || 0) * 100);
 
+  // Vencimento da fatura: o dos cartões cadastrados (o mais cedo) ou o do mês.
+  const knownCardDays = cardDueDays.filter((d) => d >= 1 && d <= 31);
+  const fallbackCardDue = knownCardDays.length ? Math.min(...knownCardDays) : undefined;
   const items: ForecastItem[] = [];
   let cardNotCounted = false;
   if (next) {
@@ -90,7 +93,7 @@ export function getSalaryForecast(months: BudgetMonth[], month: BudgetMonth, rem
       if (isOnCreditCardBill(bill)) return;
       if (bill.dueDay >= 1 && bill.dueDay < payDay) items.push({ label: bill.name, day: bill.dueDay, cents: -getBillPersonalAmountCents(bill) });
     });
-    const cardDue = next.creditCardDueDay ?? month.creditCardDueDay;
+    const cardDue = next.creditCardDueDay ?? month.creditCardDueDay ?? fallbackCardDue;
     if (cardDue && cardDue < payDay) {
       const card = getCardCharges(next.creditCardInvoices ?? [], next.bills).personalCents;
       if (card > 0) items.push({ label: 'Fatura do cartão', day: cardDue, cents: -card });
@@ -112,7 +115,8 @@ export function getSalaryForecast(months: BudgetMonth[], month: BudgetMonth, rem
       const total = tx.installmentTotal ?? 0;
       if (total > 1 && cur > 0 && cur < total) cardRepeatCents += Math.max(0, getPersonalImpactCents(tx));
     }));
-    const cardDue = month.creditCardDueDay;
+    const cardDue = month.creditCardDueDay ?? fallbackCardDue;
+    if (!cardDue && cardRepeatCents > 0) cardNotCounted = true;
     if (cardDue && cardDue < payDay) {
       // Só o que já se sabe que repete (parcelas e fixas no cartão); compras novas ainda não existem.
       if (cardRepeatCents > 0) items.push({ label: 'Fatura do cartão (parcelas e fixas)', day: cardDue, cents: -cardRepeatCents, estimated: true });

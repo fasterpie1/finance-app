@@ -725,7 +725,7 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
   const heroReservedCents = reservedCents(manualGoalCents, monthBoxDepositsCents);
   const reservedFromBoxes = monthBoxDepositsCents > manualGoalCents;
   const salaryForecast = isCurrentBudgetMonth(db.selectedMonth)
-    ? getSalaryForecast(db.months, db.selectedMonth, amountToCents(db.remaining), heroReservedCents)
+    ? getSalaryForecast(db.months, db.selectedMonth, amountToCents(db.remaining), heroReservedCents, paymentCards.map((card) => card.dueDay ?? 0))
     : null;
   const monthlySavingsPct = savingsGoal > 0 ? Math.min(Math.round((savedAmount / savingsGoal) * 100), 100) : 0;
   // Meta atingida: o card do valor guardado vira metal; os brilhos aparecem só no momento em que a meta é batida.
@@ -1673,8 +1673,8 @@ function App({ userId, signOut }: { userId: string | null; signOut: () => void }
                   hidden={hideValues}
                 />
                 <SummaryCard title={t('totalPaid')} value={formatCurrency(db.totalPaid)} accent="green" subtitle={`${paidCount} ${t('of')} ${totalCount}`} valueColor="#10b981" hidden={hideValues} />
-                <div role="button" tabIndex={0} className="sobra-tile-button" aria-label={`${db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} · ${locale === 'en' ? 'Save in goals' : 'Guardar nas metas'}`} onClick={() => setVaultTab('metas')} onKeyDown={(event) => activateOnKey(event, () => setVaultTab('metas'))} style={{ cursor: 'pointer' }}>
-                  <SummaryCard title={db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} value={formatCurrency(Math.abs(db.remaining))} accent={db.remaining >= 0 ? 'yellow' : 'red'} subtitle={locale === 'en' ? 'Save in goals ›' : 'Guardar nas metas ›'} valueColor={db.remaining >= 0 ? '#f59e0b' : '#ef4444'} hidden={hideValues} />
+                <div role="button" tabIndex={0} className="sobra-tile-button" aria-label={`${db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} · ${locale === 'en' ? 'Goals and investments' : 'Metas e investimentos'}`} onClick={() => setVaultTab('metas')} onKeyDown={(event) => activateOnKey(event, () => setVaultTab('metas'))} style={{ cursor: 'pointer' }}>
+                  <SummaryCard title={db.remaining >= 0 ? t('expectedLeft') : t('expectedDeficit')} value={formatCurrency(Math.abs(db.remaining))} accent={db.remaining >= 0 ? 'yellow' : 'red'} subtitle={db.remaining > 0 ? (locale === 'en' ? 'Save in goals ›' : 'Guardar nas metas ›') : t('incomeLessBills')} valueColor={db.remaining >= 0 ? '#f59e0b' : '#ef4444'} hidden={hideValues} />
                 </div>
                 </div>
               )}

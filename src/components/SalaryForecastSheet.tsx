@@ -66,7 +66,7 @@ export function SalaryForecastSheet({ forecast, hideValues, onClose, onEditIncom
           </div>
           {!hideValues && <ForecastLine points={points} labels={labels} ariaLabel={en ? 'Balance until payday' : 'Sobra até o salário'} />}
           <ul className="vault-list">
-            <li><span>{en ? 'Predicted remainder' : 'Sobra prevista do mês'}</span><span className="is-green">{money(forecast.startCents)}</span></li>
+            <li><span>{en ? 'Predicted remainder' : 'Sobra prevista do mês'}</span><span className={forecast.startCents < 0 ? 'is-red' : 'is-green'}>{money(forecast.startCents)}</span></li>
             {forecast.reservedCents > 0 && <li><span>{en ? 'Saved / goal' : 'Guardado / meta do mês'}</span><span className="is-red">−{money(forecast.reservedCents)}</span></li>}
             {forecast.items.map((item, index) => (
               <li key={`${item.label}-${index}`}>
@@ -83,12 +83,12 @@ export function SalaryForecastSheet({ forecast, hideValues, onClose, onEditIncom
             {!forecast.nextMonthExists
               ? (en ? '* Projected from this month: fixed bills and installments that continue.' : '* Projeção a partir deste mês: contas fixas e parcelas que continuam.')
               : ''}
-            {forecast.cardNotCounted ? (en ? ' New card purchases of next month are not counted yet.' : ' Compras novas no cartão do mês que vem ainda não entram.') : ''}
+            {forecast.cardNotCounted ? (en ? ' New card purchases of next month are not counted yet (set the card due day to include installments).' : ' Compras novas no cartão do mês que vem ainda não entram (com o vencimento do cartão cadastrado, as parcelas entram).') : ''}
           </p>
         </section>
 
         <div className="vault-actions">
-          <button type="button" className="vault-btn" onClick={onEditIncome}>{en ? 'Set payday' : 'Ajustar dia do salário'}</button>
+          <button type="button" className="vault-btn" onClick={onEditIncome}>{en ? 'Payday' : 'Dia do salário'}</button>
           <button type="button" className="vault-btn is-primary" onClick={onClose}>{en ? 'Close' : 'Fechar'}</button>
         </div>
       </article>

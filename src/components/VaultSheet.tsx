@@ -158,12 +158,16 @@ export function VaultSheet({ tab, onTabChange, vault, month, remainingCents, hid
             {totalTarget > 0 && <div className="vault-small">{Math.round((totalSaved / totalTarget) * 100)}% {en ? 'of' : 'de'} {money(totalTarget)}</div>}
 
             <section className="vault-card is-green">
-              <span className="vault-kicker is-green">{en ? `Remainder of ${month.name}` : `Sobra de ${month.name}`}: {money(remainingCents)}</span>
+              <span className={`vault-kicker ${remainingCents > 0 ? 'is-green' : 'is-red'}`}>{en ? `Remainder of ${month.name}` : `Sobra de ${month.name}`}: {money(remainingCents)}</span>
               <div className="vault-small">
                 {monthSaved > 0 ? `${en ? 'Already saved this month' : 'Já guardado neste mês'}: ${money(monthSaved)} · ` : ''}
                 {en ? 'It comes out of "Available to spend".' : 'Sai do "Pode gastar".'}
               </div>
-              {boxes.length > 0 ? (
+              {canSave <= 0 ? (
+                <p className="vault-small">{remainingCents <= 0
+                  ? (en ? 'No remainder this month, so there is nothing to save from it.' : 'Este mês não tem sobra, então não há o que guardar dele.')
+                  : (en ? 'This month\'s remainder is already saved.' : 'A sobra deste mês já foi toda guardada.')}</p>
+              ) : boxes.length > 0 ? (
                 <>
                   <div className="vault-chips" role="group" aria-label={en ? 'Amount' : 'Quanto guardar'}>
                     {presets.map((cents) => (

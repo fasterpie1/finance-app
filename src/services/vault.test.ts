@@ -112,6 +112,9 @@ describe('só simular', () => {
     const sim = simulatePurchase([dez], [{ name: 'Dezembro', year: 2026 }, { name: 'Janeiro', year: 2027 }], 30000);
     expect(sim[0]).toMatchObject({ beforeCents: 950000 - 130000, afterCents: 950000 - 160000, projected: false });
     expect(sim[1].projected).toBe(true);
+    // Janeiro criado mas vazio continua sendo projeção.
+    const janVazio = month({ id: 'jan', name: 'Janeiro', year: 2027, income: 0, bills: [] });
+    expect(projectedRemainingCents([dez, janVazio], 'Janeiro', 2027)).toEqual({ cents: 950000 - 100000 - 30000, projected: true });
   });
 });
 
