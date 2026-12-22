@@ -72,13 +72,16 @@ export function getSalaryForecast(months: BudgetMonth[], month: BudgetMonth, rem
   const payMonthIndex = (idx + 1) % 12;
   const payYear = idx === 11 ? month.year + 1 : month.year;
   const payMonthName = MONTH_NAMES[payMonthIndex];
-  const next = months.find((m) => m.year === payYear && getMonthIndex(m.name) === payMonthIndex);
+  const nextMonth = months.find((m) => m.year === payYear && getMonthIndex(m.name) === payMonthIndex);
+  // Mês seguinte criado mas ainda sem contas (só a fatura automática de parcelas, por exemplo) não diz
+  // o que vai vencer: aí vale a projeção a partir deste mês.
+  const next = nextMonth && nextMonth.bills.length > 0 ? nextMonth : undefined;
 
-  const sources = (next?.incomeSources?.length ? next.incomeSources : month.incomeSources) ?? [];
+  const sources = (nextMonth?.incomeSources?.some((s) => s.payDay) ? nextMonth.incomeSources : month.incomeSources) ?? [];
   const days = sources.map((s) => s.payDay).filter((d): d is number => typeof d === 'number' && d >= 1 && d <= 31);
   const payDayIsDefault = days.length === 0;
   const payDay = payDayIsDefault ? nthBusinessDay(payYear, payMonthIndex, 5) : clampDay(Math.min(...days), payYear, payMonthIndex);
-  const salaryCents = Math.round(((next && next.income > 0 ? next.income : month.income) || 0) * 100);
+  const salaryCents = Math.round(((nextMonth && nextMonth.income > 0 ? nextMonth.income : month.income) || 0) * 100);
 
   const items: ForecastItem[] = [];
   let cardNotCounted = false;

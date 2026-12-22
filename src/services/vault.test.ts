@@ -83,6 +83,14 @@ describe('até o salário', () => {
     expect(f.lowestDay).toBe(4);
   });
 
+  it('mês seguinte vazio ainda usa a projeção', () => {
+    const dez = month({ bills: [bill({ name: 'Wellhub', dueDay: 1, amount: 137.5, type: 'mensal' })] });
+    const jan = month({ id: 'jan', name: 'Janeiro', year: 2027, bills: [] });
+    const f = getSalaryForecast([dez, jan], dez, -164474, 0);
+    expect(f.nextMonthExists).toBe(false);
+    expect(f.lowestCents).toBe(-164474 - 13750);
+  });
+
   it('usa o mês seguinte quando ele já existe', () => {
     const dez = month({});
     const jan = month({ id: 'jan', name: 'Janeiro', year: 2027, bills: [bill({ name: 'Luz', dueDay: 3, amount: 200 })], incomeSources: [{ id: 's', label: 'Salário', amount: 9500, payDay: 6 }] });
